@@ -106,20 +106,44 @@ export const RevealBlock: React.FC<{
     const el = ref.current;
     if (!el) return;
 
-    const io = new IntersectionObserver(
+    let io: IntersectionObserver | null = null;
+    const cleanup = () => {
+      io?.disconnect();
+      io = null;
+      window.removeEventListener('scroll', checkPosition);
+    };
+
+    const reveal = () => {
+      setVisible(true);
+      cleanup();
+    };
+
+    const checkPosition = () => {
+      const rect = el.getBoundingClientRect();
+      // Reveal if in viewport OR already scrolled past (e.g., via anchor jump to lower section)
+      if (rect.top < window.innerHeight + 100) {
+        reveal();
+        return true;
+      }
+      return false;
+    };
+
+    if (checkPosition()) return;
+
+    io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            io.unobserve(entry.target);
+          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
+            reveal();
           }
         });
       },
-      { threshold: 0.1, rootMargin: '0px 0px -32px 0px' }
+      { threshold: 0.01, rootMargin: '120px 0px 120px 0px' }
     );
 
     io.observe(el);
-    return () => io.disconnect();
+    window.addEventListener('scroll', checkPosition, { passive: true });
+    return cleanup;
   }, []);
 
   return (

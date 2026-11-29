@@ -238,16 +238,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               loop
               muted
               playsInline
+              preload="auto"
               poster={resolveAssetPath(selectedBranch.image)}
               className="hero-video absolute inset-0 w-full h-full object-cover"
             >
-              <source src={resolveAssetPath('video/hero-triptych.webm')} type="video/webm" />
               <source src={resolveAssetPath('video/hero-triptych.mp4')} type="video/mp4" />
-              <img
-                src={resolveAssetPath(selectedBranch.image)}
-                alt={selectedBranch.name}
-                className="w-full h-full object-cover"
-              />
+              <source src={resolveAssetPath('video/hero-triptych.webm')} type="video/webm" />
             </video>
           </div>
 
@@ -342,17 +338,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 {/* Desktop Full Portal Button */}
-                <Magnetic className="hidden sm:inline-block w-full sm:w-auto">
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                    onClick={() => onNavigate('member', selectedBranch.slug)}
-                    icon={<ArrowUpLeft className="w-4 h-4" />}
-                  >
-                    ورود به پورتال اعضا
-                  </Button>
-                </Magnetic>
+                <div className="hidden sm:inline-block">
+                  <Magnetic>
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      onClick={() => onNavigate('member', selectedBranch.slug)}
+                      icon={<ArrowUpLeft className="w-4 h-4" />}
+                    >
+                      ورود به پورتال اعضا
+                    </Button>
+                  </Magnetic>
+                </div>
               </div>
             </div>
 
@@ -666,17 +663,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <span className="text-[11px] sm:text-xs font-bold text-[#8A857B] block">
                       امکانات و خدمات این شعبه:
                     </span>
-                    <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
                       {selectedBranch.facilities.map((item, idx) => (
                         <div
                           key={idx}
-                          className="p-2 sm:p-3.5 bg-[#070708] border border-[#F2EFE9]/10 text-[10px] sm:text-xs font-bold text-[#F2EFE9] flex items-center gap-2"
+                          className="p-2.5 sm:p-3.5 bg-[#070708] border border-[#F2EFE9]/10 text-[11px] sm:text-xs font-bold text-[#F2EFE9] flex items-start gap-2 leading-relaxed"
                         >
                           <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5"
                             style={{ backgroundColor: accentColor }}
                           />
-                          <span className="truncate">{item}</span>
+                          <span>{item}</span>
                         </div>
                       ))}
                     </div>
@@ -1024,14 +1021,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }`}
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-start justify-between gap-1.5">
                       <span
-                        className="text-xs font-black block truncate"
+                        className="text-xs font-black block leading-snug"
                         style={{ color: b.isPremium ? '#C9A96A' : '#F2EFE9' }}
                       >
                         {b.name}
                       </span>
-                      <span className="text-[9px] font-mono text-[#8A857B]/70" dir="ltr">
+                      <span className="text-[9px] font-mono text-[#8A857B]/70 shrink-0 mt-0.5" dir="ltr">
                         0{b.id}
                       </span>
                     </div>
@@ -1065,17 +1062,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             {/* Quick Navigation Jump Links */}
-            <div className="pt-2 sm:pt-4 flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2 text-[10px] sm:text-[11px] font-bold text-[#8A857B] border-t border-[#F2EFE9]/8">
+            <div className="pt-3 sm:pt-4 flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2.5 text-[10px] sm:text-[11px] font-bold text-[#8A857B] border-t border-[#F2EFE9]/8">
               <a href="#clubs" className="hover:text-[#EDE8DF] transition-colors">شعب پنج‌گانه شیراز</a>
-              <span className="text-[#3A3835]">•</span>
+              <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <a href="#disciplines" className="hover:text-[#EDE8DF] transition-colors">رشته‌ها و امکانات</a>
-              <span className="text-[#3A3835]">•</span>
+              <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <a href="#recovery" className="hover:text-[#EDE8DF] transition-colors">مجموعه آبی و ریکاوری</a>
-              <span className="text-[#3A3835]">•</span>
+              <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <a href="#portal" className="hover:text-[#EDE8DF] transition-colors">پورتال اعضا</a>
-              <span className="text-[#3A3835]">•</span>
+              <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <a href="#careers" className="hover:text-[#C9A96A] transition-colors">فرصت‌های استخدام</a>
-              <span className="text-[#3A3835]">•</span>
+              <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <button
                 type="button"
                 onClick={() => setIsReceptionOpen(true)}
@@ -1086,7 +1083,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             {/* Rising Architectural Wordmark */}
-            <div className="pt-2 sm:pt-4 overflow-hidden text-center" dir="ltr" aria-hidden="true">
+            <div className="pt-2 sm:pt-4 pb-1 overflow-hidden text-center" dir="ltr" aria-hidden="true">
               <span className="footer-wordmark block">PROSHOT SHIRAZ</span>
             </div>
 

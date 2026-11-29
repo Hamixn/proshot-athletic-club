@@ -3,6 +3,7 @@ import { Briefcase, User, Phone, CheckCircle2, AlertCircle, Building2, Award } f
 import { SHIRAZ_BRANCHES } from '../../data/branches';
 import { api } from '../../lib/api';
 import { isValidIranianMobile } from '../../lib/phone';
+import { toPersianDigits } from '../../lib/jalali';
 
 const CAREER_ROLES = [
   'مربی فیتنس و بدنسازی تخصصی (آقایان / بانوان)',
@@ -105,9 +106,9 @@ export const CareersSection: React.FC = () => {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="bg-[#0E0E12] border border-[#F2EFE9]/12 p-5 sm:p-9 space-y-6">
+          <form onSubmit={handleSubmit} noValidate className="bg-[#0E0E12] border border-[#F2EFE9]/12 p-5 sm:p-9 space-y-6">
             {error && (
-              <div className="p-3.5 bg-[#1F0E0E] border border-[#EF4444]/40 text-[#EF4444] text-xs font-bold flex items-center gap-2">
+              <div role="alert" className="p-3.5 bg-[#1F0E0E] border border-[#EF4444]/40 text-[#EF4444] text-xs font-bold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -204,7 +205,7 @@ export const CareersSection: React.FC = () => {
                   سوابق کاری و باشگاه‌های قبلی <span className="text-[#C9A96A]">*</span>
                 </label>
                 <span className={`text-[10px] font-mono ${workBackground.trim().length >= 10 ? 'text-[#4ADE80]' : 'text-[#8A857B]'}`}>
-                  {workBackground.trim().length >= 10 ? '✓ تکمیل شد' : `${workBackground.trim().length}/۱۰ کاراکتر`}
+                  {workBackground.trim().length >= 10 ? '✓ تکمیل شد' : `${toPersianDigits(workBackground.trim().length)}/۱۰ کاراکتر`}
                 </span>
               </div>
               <textarea

@@ -133,12 +133,14 @@ export const Magnetic: React.FC<{
     el.style.transition = 'transform 0.45s cubic-bezier(0.16, 1, 0.3, 1)';
   };
 
+  const hasDisplayClass = /\b(hidden|block|flex|grid|inline-block|inline)\b/.test(className);
+
   return (
     <div
       ref={ref}
       onPointerMove={onMove}
       onPointerLeave={onLeave}
-      className={`inline-flex ${className}`}
+      className={`${hasDisplayClass ? '' : 'inline-flex '}${className}`.trim()}
     >
       {children}
     </div>
@@ -230,24 +232,46 @@ export const MotionRoot: React.FC<{
       rafId = requestAnimationFrame(rafLoop);
     }
 
-    // Safe anchor smooth scroll for #clubs, #disciplines, #portal, #contact, #top
+    // Safe anchor smooth scroll for #clubs, #disciplines, #recovery, #portal, #careers, #contact, #top
     const onDocClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement | null)?.closest('a');
       if (!target) return;
       const href = target.getAttribute('href') || '';
       if (!/^#[A-Za-z][\w-]*$/.test(href)) return;
-      const section = document.querySelector(href) as HTMLElement | null;
-      if (!section) return;
+
+      const isTop = href === '#top';
+      const section = isTop ? null : (document.querySelector(href) as HTMLElement | null);
+      if (!isTop && !section) return;
+
       e.preventDefault();
-      if (lenis) {
-        try {
-          lenis.scrollTo(section, { offset: -76 });
-        } catch {
-          section.scrollIntoView({ behavior: 'smooth' });
-        }
-      } else {
-        section.scrollIntoView({ behavior: 'smooth' });
-      }
+
+      // Wait two animation frames so React state updates (like closing the mobile drawer)
+      // finish shifting layout before measuring target offset and scrolling.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const headerOffset = window.innerWidth >= 640 ? 80 : 60;
+          if (lenis) {
+            try {
+              lenis.resize();
+              if (isTop) {
+                lenis.scrollTo(0);
+              } else if (section) {
+                lenis.scrollTo(section, { offset: -headerOffset });
+              }
+              return;
+            } catch {
+              // Fall back to native scroll below
+            }
+          }
+
+          if (isTop) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else if (section) {
+            const top = section.getBoundingClientRect().top + window.scrollY - headerOffset;
+            window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          }
+        });
+      });
     };
 
     document.addEventListener('click', onDocClick);

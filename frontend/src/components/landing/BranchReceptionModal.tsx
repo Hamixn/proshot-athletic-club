@@ -46,12 +46,12 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
         </button>
 
         {/* Header Notice */}
-        <div className="flex items-center gap-2 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-1.5">
-          <Phone className="w-3.5 h-3.5" />
+        <div className="flex items-center gap-2 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-1.5 pl-10">
+          <Phone className="w-3.5 h-3.5 shrink-0" />
           <span>پذیرش مستقیم کلوب‌های ورزشی پروشات</span>
         </div>
 
-        <h3 id="reception-modal-title" className="text-xl sm:text-2xl font-black text-[#F2EFE9] mb-2">
+        <h3 id="reception-modal-title" className="text-lg sm:text-2xl font-black text-[#F2EFE9] mb-2 pl-10 leading-snug">
           تماس با پذیرش شعب و استعلام شهریه
         </h3>
 
