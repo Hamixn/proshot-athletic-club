@@ -32,24 +32,24 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
       )}
       <div className="relative flex items-center">
         {leadingIcon && (
-          <div className="absolute right-0 text-[#C9A96A] pointer-events-none flex items-center">
+          <div className="absolute right-3.5 text-[#C9A96A] pointer-events-none flex items-center">
             {leadingIcon}
           </div>
         )}
         <input
           ref={ref}
           id={inputId}
-          className={`w-full py-3 bg-transparent border-0 border-b text-[#EDE8DF] placeholder-[#57534B] rounded-none text-sm transition-colors duration-200 outline-none focus:outline-none ${
-            leadingIcon ? 'pr-7 pl-2' : 'px-0'
-          } ${trailingIcon ? 'pl-7' : ''} ${
+          className={`w-full min-h-[46px] py-3 bg-[#141418] border text-[#EDE8DF] placeholder-[#6B665D] rounded-[2px] text-sm transition-all duration-200 outline-none focus:outline-none ${
+            leadingIcon ? 'pr-10 pl-4' : 'px-4'
+          } ${trailingIcon ? 'pl-10' : ''} ${
             error
-              ? 'border-[#B85A5A] focus:border-[#B85A5A]'
-              : 'border-[#EDE8DF]/20 hover:border-[#EDE8DF]/35 focus:border-[#C9A96A]'
+              ? 'border-[#B85A5A] focus:border-[#B85A5A] focus:ring-2 focus:ring-[#B85A5A]/30'
+              : 'border-[#EDE8DF]/15 hover:border-[#EDE8DF]/30 focus:border-[#C9A96A] focus:ring-2 focus:ring-[#C9A96A]/35'
           } ${className}`}
           {...props}
         />
         {trailingIcon && (
-          <div className="absolute left-0 text-[#8A857B] pointer-events-none flex items-center">
+          <div className="absolute left-3.5 text-[#8A857B] pointer-events-none flex items-center">
             {trailingIcon}
           </div>
         )}

@@ -191,7 +191,7 @@ html[data-motion="lite"] .parallax-frame__img {
   line-height: 0.85;
   letter-spacing: 0.08em !important;
   color: transparent;
-  -webkit-text-stroke: 1px rgba(201, 169, 106, 0.16);
+  -webkit-text-stroke: 1px rgba(201, 169, 106, 0.21);
   transform: translate3d(
     calc(var(--p, 0) * -18vw * var(--mi, 1) + var(--mx, 0) * 18px),
     calc(var(--p, 0) * 14vh * var(--mi, 1)),
@@ -223,8 +223,8 @@ html[data-motion="lite"] .hero-copy-layer {
 
 .split-word {
   display: inline-block;
-  transform: translate3d(0, 115%, 0);
-  animation: splitRise 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform: translate3d(0, 110%, 0);
+  animation: splitRise 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform;
 }
 
@@ -272,18 +272,18 @@ html[data-motion="lite"] .hero-copy-layer {
   pointer-events: none;
 }
 
-/* Directional Wipe on Branch Change */
+/* Smooth Cross-Fade on Branch Change */
 .branch-wipe {
-  animation: branchWipe 0.75s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: branchWipe 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes branchWipe {
   from {
-    clip-path: inset(0 0 0 100%);
-    transform: scale(1.05);
+    opacity: 0;
+    transform: scale(1.025);
   }
   to {
-    clip-path: inset(0 0 0 0);
+    opacity: 1;
     transform: scale(1);
   }
 }
@@ -347,7 +347,7 @@ html[data-motion="lite"] .scene-line {
   line-height: 0.85;
   letter-spacing: 0.12em !important;
   color: transparent;
-  -webkit-text-stroke: 1px rgba(242, 239, 233, 0.09);
+  -webkit-text-stroke: 1px rgba(242, 239, 233, 0.14);
   transform: translate3d(0, calc((1 - var(--p, 1)) * 45px), 0);
   user-select: none;
   pointer-events: none;

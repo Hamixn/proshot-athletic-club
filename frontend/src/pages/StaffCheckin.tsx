@@ -13,6 +13,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { isPremiumBranch } from '../components/ui/BrandLogo';
+import { ChevronDown } from 'lucide-react';
 
 interface StaffCheckinProps {
   onBackToSite?: () => void;
@@ -175,6 +176,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
         branchSlug={currentBranch?.slug}
         branchName={currentBranch?.name}
         onBackToSite={onBackToSite}
+        maxWidthClass="max-w-3xl"
       />
 
       {!staffAuthed ? (
@@ -239,18 +241,21 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
               <label htmlFor="staff-branch-select" className="text-xs text-[#8A857B]">
                 شعبه فعال:
               </label>
-              <select
-                id="staff-branch-select"
-                className="bg-[#0A0A0B] border border-[#EDE8DF]/20 rounded-[2px] px-3.5 py-2 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A] cursor-pointer"
-                value={selectedBranchId || ''}
-                onChange={(e) => setSelectedBranchId(Number(e.target.value))}
-              >
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id} className="bg-[#0A0A0B] text-[#EDE8DF]">
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="staff-branch-select"
+                  className="min-h-[44px] appearance-none bg-[#0A0A0B] border border-[#EDE8DF]/20 hover:border-[#EDE8DF]/35 rounded-[2px] pr-3.5 pl-9 py-2 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A] focus:ring-2 focus:ring-[#C9A96A]/35 cursor-pointer"
+                  value={selectedBranchId || ''}
+                  onChange={(e) => setSelectedBranchId(Number(e.target.value))}
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-[#0A0A0B] text-[#EDE8DF]">
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-[#C9A96A]/80 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
             </div>
           )}
         </div>

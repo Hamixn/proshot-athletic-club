@@ -13,7 +13,7 @@ import {
 } from '../components/motion/Motion';
 import { BrandLogo, resolveAssetPath } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
-import { ArrowUpLeft, Phone, MapPin, Menu, X } from 'lucide-react';
+import { ArrowUpLeft, ChevronLeft, Phone, MapPin, Menu, X } from 'lucide-react';
 import { BranchReceptionModal } from '../components/landing/BranchReceptionModal';
 import { CareersSection } from '../components/landing/CareersSection';
 
@@ -83,7 +83,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             1. ARCHITECTURAL FULL-BLEED HEADER + SCROLL PROGRESS HAIRLINE
             ===================================================================== */}
         <header className="sticky top-0 z-50 bg-[#070708]/95 sm:bg-[#070708]/90 sm:backdrop-blur-md border-b border-[#F2EFE9]/12">
-          <div className="max-w-[1400px] mx-auto px-3.5 sm:px-10 h-14 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
+          <div className="max-w-[1400px] mx-auto px-3.5 sm:px-10 h-16 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-3 sm:gap-5 min-w-0">
               <a href="#top" className="flex items-center shrink-0">
                 <BrandLogo
@@ -128,6 +128,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <Button
                 variant="primary"
                 size="sm"
+                className="h-11 sm:h-9 px-4"
                 onClick={() => onNavigate('member', selectedBranch.slug)}
                 icon={<ArrowUpLeft className="w-3.5 h-3.5" />}
               >
@@ -137,10 +138,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="md:hidden w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center border border-[#F2EFE9]/15 text-[#F2EFE9] active:bg-[#16161A]"
+                className="md:hidden w-11 h-11 flex items-center justify-center border border-[#F2EFE9]/15 text-[#F2EFE9] active:bg-[#16161A] rounded-[2px]"
                 aria-label="منو"
               >
-                {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
             </div>
           </div>
@@ -151,58 +152,64 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           {mobileMenuOpen && (
-            <div className="md:hidden border-t border-[#F2EFE9]/12 bg-[#0A0A0C] px-5 py-5 space-y-3 text-sm font-bold">
+            <div className="md:hidden border-t border-[#F2EFE9]/12 bg-[#0A0A0C] px-5 py-4 space-y-1 text-sm font-bold">
               <a
                 href="#clubs"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9]"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9] flex items-center justify-between"
               >
-                شعب پنج‌گانه شیراز
+                <span>شعب پنج‌گانه شیراز</span>
+                <ChevronLeft className="w-4 h-4 text-[#8A857B]" />
               </a>
               <a
                 href="#disciplines"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9]"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9] flex items-center justify-between"
               >
-                رشته‌ها و امکانات
+                <span>رشته‌ها و امکانات</span>
+                <ChevronLeft className="w-4 h-4 text-[#8A857B]" />
               </a>
               <a
                 href="#recovery"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9]"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9] flex items-center justify-between"
               >
-                مجموعه آبی و ریکاوری
+                <span>مجموعه آبی و ریکاوری</span>
+                <ChevronLeft className="w-4 h-4 text-[#8A857B]" />
               </a>
               <a
                 href="#portal"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9]"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9] flex items-center justify-between"
               >
-                پورتال دیجیتال اعضا
+                <span>پورتال دیجیتال اعضا</span>
+                <ChevronLeft className="w-4 h-4 text-[#8A857B]" />
               </a>
               <a
                 href="#careers"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#C9A96A] font-bold"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#C9A96A] font-bold flex items-center justify-between"
               >
-                فرصت‌های شغلی و استخدام
+                <span>فرصت‌های شغلی و استخدام</span>
+                <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
               </a>
               <a
                 href="#contact"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9]"
+                className="min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#F2EFE9] flex items-center justify-between"
               >
-                اطلاعات تماس شعب
+                <span>اطلاعات تماس شعب</span>
+                <ChevronLeft className="w-4 h-4 text-[#8A857B]" />
               </a>
 
-              <div className="pt-2 grid grid-cols-1 gap-2.5">
+              <div className="pt-3 grid grid-cols-1 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
                     setIsReceptionOpen(true);
                   }}
-                  className="w-full py-3 bg-[#C9A96A] text-[#070708] text-xs font-extrabold flex items-center justify-center gap-2"
+                  className="w-full min-h-[46px] py-3 bg-[#C9A96A] text-[#070708] text-xs font-extrabold flex items-center justify-center gap-2 rounded-[2px]"
                 >
                   <Phone className="w-4 h-4" />
                   <span>تماس با پذیرش شعب و استعلام شهریه</span>
@@ -213,7 +220,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     setMobileMenuOpen(false);
                     onNavigate('staff', selectedBranch.slug);
                   }}
-                  className="w-full py-2.5 border border-[#F2EFE9]/15 text-[#8A857B] text-xs font-bold"
+                  className="w-full min-h-[44px] py-2.5 border border-[#F2EFE9]/15 text-[#8A857B] text-xs font-bold rounded-[2px]"
                 >
                   ورود پرسنل پذیرش
                 </button>
@@ -228,7 +235,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section
           id="top"
           ref={heroRef}
-          className="relative min-h-[82svh] sm:min-h-[90vh] border-b border-[#F2EFE9]/12 flex flex-col justify-between overflow-hidden"
+          className="relative min-h-[74svh] sm:min-h-[90vh] border-b border-[#F2EFE9]/12 flex flex-col justify-between overflow-hidden"
         >
           {/* Layer 0: Scroll & Pointer Parallax Cinema Video (with Portrait Mobile Triptych Pan) */}
           <div className="absolute inset-0 z-0 overflow-hidden">
@@ -257,7 +264,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             className="absolute inset-0 z-[2] pointer-events-none"
             style={{
               background:
-                'linear-gradient(to left, rgba(7,7,8,0.93) 16%, rgba(7,7,8,0.58) 62%, rgba(7,7,8,0.85) 100%), linear-gradient(to top, #070708 5%, transparent 48%)',
+                'linear-gradient(to left, rgba(7,7,8,0.95) 20%, rgba(7,7,8,0.72) 60%, rgba(7,7,8,0.88) 100%), linear-gradient(to top, #070708 6%, transparent 50%)',
             }}
           />
 
@@ -271,7 +278,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           {/* Layer 4: Multi-Plane Editorial Display Typography & Magnetic CTAs */}
-          <div className="hero-copy-layer relative z-10 max-w-[1400px] w-full mx-auto px-3.5 sm:px-10 pt-4 sm:pt-24 pb-3 sm:pb-16 my-auto">
+          <div className="hero-copy-layer relative z-10 max-w-[1400px] w-full mx-auto px-3.5 sm:px-10 py-6 sm:pt-24 sm:pb-16 my-auto">
             <div className="max-w-4xl space-y-3 sm:space-y-8">
               <div className="inline-flex items-center gap-1.5 sm:gap-3 px-2 sm:px-3.5 py-1 sm:py-1.5 border border-[#C9A96A]/45 bg-[#0A0A0C]/90">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96A] shrink-0" />
@@ -302,13 +309,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </p>
               </Parallax>
 
-              {/* Responsive Thumb-Friendly CTA Row (Compact on Mobile, Reveals Background Video) */}
-              <div className="pt-0.5 sm:pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-4">
+              {/* Responsive Thumb-Friendly CTA Row (44px+ Mobile Targets) */}
+              <div className="pt-1 sm:pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-4">
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Magnetic className="flex-1 sm:flex-initial">
                     <a
                       href="#clubs"
-                      className="w-full sm:w-auto px-3 sm:px-7 py-2 sm:py-3.5 h-9 sm:h-12 inline-flex items-center justify-center rounded-[2px] bg-[#C9A96A] hover:bg-[#DFC690] text-[#070708] text-[11px] sm:text-sm font-extrabold transition-colors text-center whitespace-nowrap"
+                      className="w-full sm:w-auto px-3 sm:px-7 py-2.5 sm:py-3.5 min-h-[44px] sm:h-12 inline-flex items-center justify-center rounded-[2px] bg-[#C9A96A] hover:bg-[#DFC690] text-[#070708] text-xs sm:text-sm font-extrabold transition-colors text-center whitespace-nowrap"
                     >
                       انتخاب شعبه و آدرس‌ها
                     </a>
@@ -318,7 +325,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsReceptionOpen(true)}
-                      className="w-full sm:w-auto px-2.5 sm:px-6 py-2 sm:py-3.5 h-9 sm:h-12 inline-flex items-center justify-center gap-1 sm:gap-2 rounded-[2px] border border-[#C9A96A]/60 bg-[#070708]/90 sm:bg-[#070708]/75 sm:backdrop-blur-md text-[#C9A96A] text-[11px] sm:text-sm font-bold hover:bg-[#C9A96A] hover:text-[#070708] hover:shadow-lg hover:shadow-[#C9A96A]/20 transition-all cursor-pointer text-center whitespace-nowrap active:scale-[0.98]"
+                      className="w-full sm:w-auto px-2.5 sm:px-6 py-2.5 sm:py-3.5 min-h-[44px] sm:h-12 inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-[2px] border border-[#C9A96A]/60 bg-[#070708]/90 sm:bg-[#070708]/75 sm:backdrop-blur-md text-[#C9A96A] text-xs sm:text-sm font-bold hover:bg-[#C9A96A] hover:text-[#070708] hover:shadow-lg hover:shadow-[#C9A96A]/20 transition-all cursor-pointer text-center whitespace-nowrap active:scale-[0.98]"
                     >
                       <Phone className="w-3.5 h-3.5 shrink-0" />
                       <span>تماس با پذیرش و شهریه</span>
@@ -326,12 +333,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </Magnetic>
                 </div>
 
-                {/* Mobile Inline Portal Link */}
-                <div className="w-full sm:hidden pt-0.5 text-center">
+                {/* Mobile Inline Portal Link (44px tap target) */}
+                <div className="w-full sm:hidden text-center">
                   <button
                     type="button"
                     onClick={() => onNavigate('member', selectedBranch.slug)}
-                    className="inline-flex items-center gap-1 text-[11px] text-[#EDE8DF]/75 hover:text-[#C9A96A] transition-colors cursor-pointer"
+                    className="min-h-[44px] px-4 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#EDE8DF]/85 hover:text-[#C9A96A] transition-colors cursor-pointer"
                   >
                     <span>ورود به پورتال دیجیتال اعضا</span>
                     <ArrowUpLeft className="w-3.5 h-3.5 text-[#C9A96A]" />
@@ -442,7 +449,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* =====================================================================
             3. SHIRAZ 5-CLUB DIRECTORY (Ghost Numerals, Wipe Transitions & Dual Parallax)
             ===================================================================== */}
-        <section id="clubs" className="relative border-b border-[#F2EFE9]/12 overflow-hidden scroll-mt-16 sm:scroll-mt-20">
+        <section id="clubs" className="relative border-b border-[#F2EFE9]/12 overflow-hidden scroll-mt-20 sm:scroll-mt-24">
           {/* Floating Outlined Ghost Numeral Behind Section */}
           <Parallax
             speed={-65}
@@ -597,7 +604,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       >
                         {selectedBranch.genderLabel}
                       </span>
-                      <h3 className="text-lg sm:text-4xl font-black text-[#F2EFE9]">
+                      <h3 className="text-lg sm:text-3xl xl:text-4xl font-black text-[#F2EFE9] leading-snug">
                         {selectedBranch.name}
                       </h3>
                     </div>
@@ -681,24 +688,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                 </div>
 
-                {/* Portal & Contact Actions for Selected Branch */}
-                <div className="pt-4 sm:pt-6 border-t border-[#F2EFE9]/10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-4">
+                {/* Portal & Contact Actions for Selected Branch (Equal 48px Heights) */}
+                <div className="pt-4 sm:pt-6 border-t border-[#F2EFE9]/10 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <a
                     href={`tel:${selectedBranch.phone || '07138440107'}`}
-                    className="px-3.5 py-2.5 sm:px-4 sm:py-3 border border-[#C9A96A]/60 bg-[#C9A96A]/10 text-[#C9A96A] text-[11px] sm:text-xs font-bold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors cursor-pointer text-center inline-flex items-center justify-center gap-2"
+                    className="min-h-[48px] px-4 py-3 border border-[#C9A96A]/60 bg-[#C9A96A]/10 text-[#C9A96A] text-xs font-extrabold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors cursor-pointer text-center inline-flex items-center justify-center gap-2 rounded-[2px] whitespace-nowrap"
                   >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>تماس مستقیم با پذیرش {selectedBranch.shortName}</span>
+                    <Phone className="w-4 h-4 shrink-0" />
+                    <span>تماس با پذیرش شعبه</span>
                   </a>
 
                   <Button
                     variant="primary"
                     size="md"
-                    className="w-full sm:w-auto text-xs sm:text-sm py-2.5 sm:py-3"
+                    className="w-full min-h-[48px] h-auto text-xs sm:text-sm py-3 whitespace-nowrap"
                     onClick={() => onNavigate('member', selectedBranch.slug)}
-                    icon={<ArrowUpLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+                    icon={<ArrowUpLeft className="w-4 h-4" />}
                   >
-                    ورود به پورتال {selectedBranch.shortName}
+                    ورود به پورتال شعبه
                   </Button>
                 </div>
               </div>
@@ -709,7 +716,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* =====================================================================
             4. DISCIPLINES & AMENITIES (Staggered Column Parallax + 3D Tilt Grid)
             ===================================================================== */}
-        <section id="disciplines" className="border-b border-[#F2EFE9]/12 bg-[#09090B] overflow-hidden scroll-mt-16 sm:scroll-mt-20">
+        <section id="disciplines" className="border-b border-[#F2EFE9]/12 bg-[#09090B] overflow-hidden scroll-mt-20 sm:scroll-mt-24">
           <div className="max-w-[1400px] mx-auto px-3.5 sm:px-10 py-10 sm:py-28 space-y-8 sm:space-y-14">
             <RevealBlock className="flex flex-wrap items-end justify-between gap-3 sm:gap-6">
               <div>
@@ -726,55 +733,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </RevealBlock>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {PROSHOT_DISCIPLINES.map((item, idx) => {
-                // Differential column parallax speeds create an editorial staggered rhythm
-                const colSpeed = (idx % 3) * 18;
-                return (
-                  <Parallax key={item.code} speed={colSpeed}>
-                    <RevealBlock delayMs={idx * 65}>
-                      <ParallaxFrame
-                        src={resolveAssetPath(item.image)}
-                        alt={item.title}
-                        speed={0.2 + (idx % 3) * 0.06}
-                        enableTilt={true}
-                        curtainReveal={true}
-                        imgClassName="opacity-50 group-hover:opacity-70"
-                        className="group h-56 sm:h-80 border border-[#F2EFE9]/15 group-hover:border-[#C9A96A]/60 bg-[#070708] p-4 sm:p-8 flex flex-col justify-between transition-colors duration-300"
+              {PROSHOT_DISCIPLINES.map((item, idx) => (
+                <RevealBlock key={item.code} delayMs={idx * 55}>
+                  <ParallaxFrame
+                    src={resolveAssetPath(item.image)}
+                    alt={item.title}
+                    speed={0.18}
+                    enableTilt={true}
+                    curtainReveal={true}
+                    imgClassName="opacity-50 group-hover:opacity-70"
+                    className="group h-56 sm:h-80 border border-[#F2EFE9]/15 group-hover:border-[#C9A96A]/60 bg-[#070708] p-4 sm:p-8 flex flex-col justify-between transition-colors duration-300"
+                  >
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background:
+                          'linear-gradient(to top, rgba(7,7,8,0.95) 18%, rgba(7,7,8,0.42) 65%, rgba(7,7,8,0.75) 100%)',
+                      }}
+                    />
+
+                    <div className="relative z-10 flex items-center justify-between">
+                      <span
+                        className="px-2.5 py-1 bg-[#070708]/85 border border-[#C9A96A]/40 text-xs font-mono font-bold text-[#C9A96A]"
+                        dir="ltr"
                       >
-                        <div
-                          className="absolute inset-0 pointer-events-none"
-                          style={{
-                            background:
-                              'linear-gradient(to top, rgba(7,7,8,0.95) 18%, rgba(7,7,8,0.42) 65%, rgba(7,7,8,0.75) 100%)',
-                          }}
-                        />
+                        /{item.code}
+                      </span>
+                      <span className="w-8 h-px bg-[#C9A96A]/50 block" />
+                    </div>
 
-                        <Parallax
-                          speed={14}
-                          className="relative z-10 flex items-center justify-between"
-                        >
-                          <span
-                            className="px-2.5 py-1 bg-[#070708]/85 border border-[#C9A96A]/40 text-xs font-mono font-bold text-[#C9A96A]"
-                            dir="ltr"
-                          >
-                            /{item.code}
-                          </span>
-                          <span className="w-8 h-px bg-[#C9A96A]/50 block" />
-                        </Parallax>
-
-                        <div className="relative z-10 space-y-1.5 sm:space-y-2">
-                          <h3 className="text-base sm:text-2xl font-black text-[#F2EFE9]">
-                            {item.title}
-                          </h3>
-                          <p className="text-[11px] sm:text-sm text-[#F2EFE9]/80 leading-5 sm:leading-7">
-                            {item.subtitle}
-                          </p>
-                        </div>
-                      </ParallaxFrame>
-                    </RevealBlock>
-                  </Parallax>
-                );
-              })}
+                    <div className="relative z-10 space-y-1.5 sm:space-y-2">
+                      <h3 className="text-base sm:text-2xl font-black text-[#F2EFE9]">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] sm:text-sm text-[#F2EFE9]/80 leading-5 sm:leading-7">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </ParallaxFrame>
+                </RevealBlock>
+              ))}
             </div>
           </div>
         </section>
@@ -782,10 +780,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* =====================================================================
             4.5 EXPANDING ARCHITECTURAL SCENE (Spa & Recovery Choreographed Reveal)
             ===================================================================== */}
-        <div id="recovery" className="scroll-mt-16 sm:scroll-mt-20">
+        <div id="recovery" className="scroll-mt-20 sm:scroll-mt-24">
           <ScrollScene
             className="border-b border-[#F2EFE9]/12 bg-[#050506]"
-            stickyClassName="flex items-center justify-center py-8 sm:py-24"
+            stickyClassName="flex items-center justify-center py-12 sm:py-24"
           >
             {/* Expanding Architectural Frame (--open 0 -> 1 as section enters viewport) */}
             <div className="expand-frame absolute inset-0 overflow-hidden border border-[#C9A96A]/25">
@@ -866,7 +864,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* =====================================================================
             5. DIGITAL MEMBER PORTAL SECTION (Multi-Plane Brass Hairline Frames)
             ===================================================================== */}
-        <section id="portal" className="border-b border-[#F2EFE9]/12 bg-[#070708] overflow-hidden scroll-mt-16 sm:scroll-mt-20">
+        <section id="portal" className="border-b border-[#F2EFE9]/12 bg-[#070708] overflow-hidden scroll-mt-20 sm:scroll-mt-24">
           <div className="max-w-[1400px] mx-auto px-3.5 sm:px-10 py-10 sm:py-28">
             <RevealBlock className="grid grid-cols-1 lg:grid-cols-12 border border-[#C9A96A]/40 bg-[#0C0C0E]">
               <div className="lg:col-span-7 p-4 sm:p-12 flex flex-col justify-between space-y-6 sm:space-y-8 border-b lg:border-b-0 lg:border-l border-[#F2EFE9]/12">
@@ -983,7 +981,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <footer
           id="contact"
           ref={footerRef}
-          className="relative bg-[#050506] pt-10 sm:pt-16 pb-10 sm:pb-12 text-[11px] sm:text-xs text-[#8A857B] overflow-hidden scroll-mt-16 sm:scroll-mt-20"
+          className="relative bg-[#050506] pt-10 sm:pt-16 pb-10 sm:pb-12 text-[11px] sm:text-xs text-[#8A857B] overflow-hidden scroll-mt-20 sm:scroll-mt-24"
         >
           <div className="relative z-10 max-w-[1400px] mx-auto px-3.5 sm:px-10 space-y-6 sm:space-y-10">
             {/* Top Brand Bar */}
@@ -1041,18 +1039,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </p>
                   </div>
 
-                  <div className="pt-1.5 border-t border-[#F2EFE9]/8 sm:border-0">
+                  <div className="pt-1 border-t border-[#F2EFE9]/8 sm:border-0">
                     {b.phone ? (
                       <a
                         href={`tel:${b.phone}`}
-                        className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[#F2EFE9] hover:text-[#C9A96A] transition-colors"
+                        className="min-h-[40px] py-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#F2EFE9] hover:text-[#C9A96A] transition-colors"
                         dir="ltr"
                       >
-                        <Phone className="w-3 h-3 text-[#C9A96A]" />
+                        <Phone className="w-3.5 h-3.5 text-[#C9A96A]" />
                         <span>{b.phoneDisplay}</span>
                       </a>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] text-[#8A857B]">
+                      <span className="min-h-[40px] py-2 inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] text-[#8A857B]">
                         <MapPin className="w-3 h-3 text-[#C9A96A]" />
                         <span>{b.phoneDisplay}</span>
                       </span>
@@ -1062,22 +1060,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               ))}
             </div>
 
-            {/* Quick Navigation Jump Links */}
-            <div className="pt-3 sm:pt-4 flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-6 gap-y-2.5 text-[10px] sm:text-[11px] font-bold text-[#8A857B] border-t border-[#F2EFE9]/8">
-              <a href="#clubs" className="hover:text-[#EDE8DF] transition-colors">شعب پنج‌گانه شیراز</a>
+            {/* Quick Navigation Jump Links (Generous Mobile Tap Area) */}
+            <div className="pt-3 sm:pt-4 flex flex-wrap items-center justify-center gap-x-3 sm:gap-x-6 gap-y-1 text-[11px] font-bold text-[#8A857B] border-t border-[#F2EFE9]/8">
+              <a href="#clubs" className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#EDE8DF] transition-colors">شعب پنج‌گانه شیراز</a>
               <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
-              <a href="#disciplines" className="hover:text-[#EDE8DF] transition-colors">رشته‌ها و امکانات</a>
+              <a href="#disciplines" className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#EDE8DF] transition-colors">رشته‌ها و امکانات</a>
               <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
-              <a href="#recovery" className="hover:text-[#EDE8DF] transition-colors">مجموعه آبی و ریکاوری</a>
+              <a href="#recovery" className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#EDE8DF] transition-colors">مجموعه آبی و ریکاوری</a>
               <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
-              <a href="#portal" className="hover:text-[#EDE8DF] transition-colors">پورتال اعضا</a>
+              <a href="#portal" className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#EDE8DF] transition-colors">پورتال اعضا</a>
               <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
-              <a href="#careers" className="hover:text-[#C9A96A] transition-colors">فرصت‌های استخدام</a>
+              <a href="#careers" className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#C9A96A] transition-colors">فرصت‌های استخدام</a>
               <span className="hidden sm:inline text-[#3A3835]" aria-hidden="true">•</span>
               <button
                 type="button"
                 onClick={() => setIsReceptionOpen(true)}
-                className="hover:text-[#C9A96A] transition-colors cursor-pointer"
+                className="min-h-[40px] px-1.5 inline-flex items-center hover:text-[#C9A96A] transition-colors cursor-pointer"
               >
                 تماس با پذیرش شعب
               </button>
@@ -1095,21 +1093,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('member', 'premium')}
-                  className="px-2.5 py-1 bg-[#121216] sm:bg-transparent border border-[#C9A96A]/30 sm:border-0 text-[#C9A96A] hover:underline transition-colors cursor-pointer rounded-[2px]"
+                  className="min-h-[40px] px-3 py-2 bg-[#121216] sm:bg-transparent border border-[#C9A96A]/30 sm:border-0 text-[#C9A96A] hover:underline transition-colors cursor-pointer rounded-[2px]"
                 >
                   پورتال شعبه پریمیوم
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('member', 'plus-men')}
-                  className="px-2.5 py-1 bg-[#121216] sm:bg-transparent border border-[#F2EFE9]/15 sm:border-0 hover:text-[#F2EFE9] transition-colors cursor-pointer rounded-[2px]"
+                  className="min-h-[40px] px-3 py-2 bg-[#121216] sm:bg-transparent border border-[#F2EFE9]/15 sm:border-0 hover:text-[#F2EFE9] transition-colors cursor-pointer rounded-[2px]"
                 >
                   پورتال سایر شعب
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('staff', selectedBranch.slug)}
-                  className="px-2.5 py-1 bg-[#121216] sm:bg-transparent border border-[#F2EFE9]/15 sm:border-0 text-[#57534B] hover:text-[#8A857B] transition-colors cursor-pointer rounded-[2px]"
+                  className="min-h-[40px] px-3 py-2 bg-[#121216] sm:bg-transparent border border-[#F2EFE9]/15 sm:border-0 text-[#8A857B] hover:text-[#EDE8DF] transition-colors cursor-pointer rounded-[2px]"
                 >
                   ورود پرسنل پذیرش
                 </button>

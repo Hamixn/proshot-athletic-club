@@ -74,7 +74,7 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phoneDisplay: '۰۷۱-۳۸۴۴۰۱۱۲',
     mapQuery: 'شیراز بلوار قدوسی شرقی مجتمع سلطانیه باشگاه پروشات بانوان',
     image: 'img/studio-lady.jpg',
-    secondaryImage: 'img/spa-jacuzzi.jpg',
+    secondaryImage: 'img/spa-recovery.jpg',
     facilities: [
       'سالن اختصاصی بدنسازی و دستگاه‌های فرم‌دهی ویژه بانوان',
       'کلاس‌های گروهی ریفورمر پیلاتس، TRX و اسپینینگ',
@@ -152,7 +152,7 @@ export const PROSHOT_DISCIPLINES = [
     code: '04',
     title: 'سونا، جکوزی و ریکاوری',
     subtitle: 'ترکیب سونای فنلاندی، جکوزی و حوضچه آب سرد برای کاهش خستگی عضلات و بازیابی انرژی بعد از تمرین.',
-    image: 'img/spa-jacuzzi.jpg',
+    image: 'img/spa-recovery.jpg',
   },
   {
     code: '05',
@@ -163,7 +163,7 @@ export const PROSHOT_DISCIPLINES = [
   {
     code: '06',
     title: 'فضای آرام، تهویه و بار سلامت',
-    subtitle: 'تهویه مطبوع مداوم، طراحی آرام و دلنشین، همراه با اسموتی‌بار و نوشیدنی‌های سالم برای تکمیل روتین ورزشی شما.',
+    subtitle: 'تهویه مطبوع مداوم، فضایی آرام و اسموتی‌بار نوشیدنی‌های سالم برای تکمیل تمرین شما.',
     image: 'img/hero-standard.jpg',
   },
 ];

@@ -79,7 +79,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
       />
 
       {!isLoggedIn ? (
-        <div className="max-w-md mx-auto">
+        <div className="max-w-md mx-auto sm:mt-8 sm:border sm:border-[#EDE8DF]/12 sm:bg-[#0D0D10] sm:rounded-[2px] overflow-hidden">
           {/* Architectural Hero Image Header */}
           <div className="relative h-48 sm:h-60 overflow-hidden border-b border-[#EDE8DF]/12 bg-[#111113]">
             <img
@@ -127,9 +127,19 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
               />
             )}
 
-            <div className="mt-8 sm:mt-10 pt-4 sm:pt-5 border-t border-[#EDE8DF]/[0.08] flex items-center justify-between text-[10px] sm:text-[11px] text-[#8A857B]">
-              <span>مجموعه باشگاه‌های پروشات — شیراز</span>
-              <span>پریمیوم • پلاس آقایان • پلاس بانوان • ملاصدرا • خاکشناسی</span>
+            <div className="mt-8 sm:mt-10 pt-4 sm:pt-5 border-t border-[#EDE8DF]/[0.08] space-y-2 text-center text-[10px] sm:text-[11px] text-[#8A857B]">
+              <span className="block font-bold text-[#EDE8DF]/75">مجموعه باشگاه‌های پروشات — شیراز</span>
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                <span>پریمیوم</span>
+                <span className="text-[#3A3835]">•</span>
+                <span>پلاس آقایان</span>
+                <span className="text-[#3A3835]">•</span>
+                <span>پلاس بانوان</span>
+                <span className="text-[#3A3835]">•</span>
+                <span>ملاصدرا</span>
+                <span className="text-[#3A3835]">•</span>
+                <span>خاکشناسی</span>
+              </div>
             </div>
           </div>
         </div>

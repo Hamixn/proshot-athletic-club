@@ -9,6 +9,7 @@ interface HeaderProps {
   branchSlug?: string | null;
   branchName?: string | null;
   onBackToSite?: () => void;
+  maxWidthClass?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -18,12 +19,13 @@ export const Header: React.FC<HeaderProps> = ({
   branchSlug,
   branchName,
   onBackToSite,
+  maxWidthClass = 'max-w-md',
 }) => {
   const isPremium = isPremiumBranch(branchSlug, branchName);
 
   return (
     <header className="sticky top-0 z-40 bg-[#0A0A0B]/95 border-b border-[#EDE8DF]/12">
-      <nav aria-label="ناوبری اصلی" className="max-w-md mx-auto px-5 h-16 flex items-center justify-between gap-4">
+      <nav aria-label="ناوبری اصلی" className={`${maxWidthClass} mx-auto px-4 sm:px-5 h-16 flex items-center justify-between gap-4`}>
         <div className="flex items-center gap-3.5 min-w-0">
           <BrandLogo
             branchSlug={branchSlug}
@@ -47,12 +49,12 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {onBackToSite && (
             <button
               type="button"
               onClick={onBackToSite}
-              className="text-[11px] font-bold text-[#8A857B] hover:text-[#EDE8DF] transition-colors cursor-pointer"
+              className="min-h-[44px] px-3 inline-flex items-center text-xs font-bold text-[#8A857B] hover:text-[#EDE8DF] transition-colors cursor-pointer rounded-[2px]"
             >
               صفحه اصلی
             </button>
@@ -61,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onLogout}
-              className="text-[11px] font-bold text-[#C9A96A] hover:underline transition-colors cursor-pointer"
+              className="min-h-[44px] px-3 inline-flex items-center text-xs font-bold text-[#C9A96A] hover:underline transition-colors cursor-pointer rounded-[2px]"
             >
               خروج
             </button>

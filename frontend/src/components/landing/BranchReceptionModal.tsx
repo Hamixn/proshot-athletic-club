@@ -40,18 +40,18 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
           type="button"
           aria-label="بستن پنجره تماس"
           onClick={onClose}
-          className="absolute top-4 left-4 sm:top-5 sm:left-5 w-8 h-8 sm:w-9 sm:h-9 border border-[#F2EFE9]/15 flex items-center justify-center text-[#9A958C] hover:text-[#F2EFE9] hover:border-[#C9A96A] transition-colors cursor-pointer"
+          className="absolute top-3.5 left-3.5 sm:top-5 sm:left-5 w-11 h-11 border border-[#F2EFE9]/15 flex items-center justify-center text-[#9A958C] hover:text-[#F2EFE9] hover:border-[#C9A96A] transition-colors cursor-pointer rounded-[2px]"
         >
           <X className="w-4 h-4" />
         </button>
 
         {/* Header Notice */}
-        <div className="flex items-center gap-2 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-1.5 pl-10">
+        <div className="flex items-center gap-2 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-1.5 pl-14">
           <Phone className="w-3.5 h-3.5 shrink-0" />
           <span>پذیرش شعب پروشات شیراز</span>
         </div>
 
-        <h3 id="reception-modal-title" className="text-lg sm:text-2xl font-black text-[#F2EFE9] mb-2 pl-10 leading-snug">
+        <h3 id="reception-modal-title" className="text-lg sm:text-2xl font-black text-[#F2EFE9] mb-2 pl-14 leading-snug">
           تماس با پذیرش شعب و استعلام شهریه
         </h3>
 
@@ -95,7 +95,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
                     </span>
                     {isSelected && (
                       <span className="text-[9px] font-black px-2 py-0.5 bg-[#C9A96A] text-[#070708] rounded-[2px]">
-                        شعبه انتخابی شما
+                        انتخاب‌شده
                       </span>
                     )}
                   </div>
@@ -109,7 +109,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
                 <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
                   <a
                     href={`tel:${b.phone || '07138440107'}`}
-                    className="group flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-[#C9A96A] hover:bg-[#d8b97a] text-[#070708] text-[11px] sm:text-xs font-black transition-colors rounded-[2px]"
+                    className="group flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#C9A96A] hover:bg-[#d8b97a] text-[#070708] text-xs font-black transition-colors rounded-[2px]"
                   >
                     <Phone className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
                     <span dir="ltr">{b.phoneDisplay}</span>
@@ -119,11 +119,11 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.mapQuery)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2 sm:p-2.5 border border-[#F2EFE9]/15 hover:border-[#C9A96A] text-[#8A857B] hover:text-[#EDE8DF] transition-colors"
+                    className="w-11 h-11 flex items-center justify-center border border-[#F2EFE9]/15 hover:border-[#C9A96A] text-[#8A857B] hover:text-[#EDE8DF] transition-colors rounded-[2px]"
                     title="مسیریابی روی نقشه"
                     aria-label={`مسیریابی ${b.name} روی نقشه گوگل`}
                   >
-                    <ArrowUpLeft className="w-3.5 h-3.5" />
+                    <ArrowUpLeft className="w-4 h-4" />
                   </a>
                 </div>
               </div>
