@@ -48,7 +48,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
         {/* Header Notice */}
         <div className="flex items-center gap-2 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-1.5 pl-10">
           <Phone className="w-3.5 h-3.5 shrink-0" />
-          <span>پذیرش مستقیم کلوب‌های ورزشی پروشات</span>
+          <span>پذیرش شعب پروشات شیراز</span>
         </div>
 
         <h3 id="reception-modal-title" className="text-lg sm:text-2xl font-black text-[#F2EFE9] mb-2 pl-10 leading-snug">
@@ -58,7 +58,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
         <div className="bg-[#141418] border border-[#C9A96A]/30 p-3 sm:p-3.5 mb-5 flex items-start gap-2.5 text-[11px] sm:text-xs text-[#EDE8DF]/90 leading-relaxed">
           <Info className="w-4 h-4 text-[#C9A96A] shrink-0 mt-0.5" />
           <p>
-            جهت استعلام دقیق تعرفه عضویت، اطلاع از سانس‌های آقایان و بانوان و هماهنگی پذیرش، مستقیماً با شماره اختصاصی پذیرش شعبه مورد نظر تماس حاصل فرمایید. همکاران ما در ساعات کاری پاسخگوی شما خواهند بود.
+            برای اطلاع دقیق از شهریه‌ها، سانس‌های آقایان و بانوان و شرایط ثبت‌نام، مستقیم با پذیرش شعبه مورد نظرتان تماس بگیرید. همکاران ما در ساعات کاری پاسخگوی شما هستند.
           </p>
         </div>
 
@@ -133,7 +133,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
 
         <div className="mt-5 pt-3.5 border-t border-[#F2EFE9]/10 text-center">
           <p className="text-[10px] sm:text-[11px] text-[#8A857B]">
-            ساعات پاسخگویی تلفنی و پذیرش حضوری: شنبه تا پنجشنبه از ساعت ۶:۰۰ صبح تا ۲۳:۰۰
+            ساعات پاسخگویی تلفنی و پذیرش حضوری: شنبه تا پنجشنبه، ۶:۰۰ صبح تا ۲۳:۰۰
           </p>
         </div>
       </div>

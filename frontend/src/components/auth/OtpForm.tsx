@@ -75,7 +75,7 @@ export const OtpForm: React.FC<OtpFormProps> = ({
         value={code}
         onChange={(e) => setCode(e.target.value)}
         disabled={loading}
-        helperText="کد ۵ رقمی ارسال‌شده به تلفن همراه خود را وارد نمایید."
+        helperText="کد ۵ رقمی پیامک‌شده به موبایل خود را وارد کنید."
         autoFocus
       />
 
@@ -87,7 +87,7 @@ export const OtpForm: React.FC<OtpFormProps> = ({
         loading={loading}
         disabled={code.trim().length !== 5}
       >
-        تأیید و ورود به پرونده
+        تأیید و ورود به پنل
       </Button>
 
       <div className="flex items-center justify-between pt-1 text-xs">

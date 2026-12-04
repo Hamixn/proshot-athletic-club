@@ -99,12 +99,12 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
                 <BrandLogo variant="main" size="lg" />
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-[#EDE8DF] leading-tight">
-                {step === 'phone' ? 'ورود به پورتال اختصاصی اعضای پروشات' : 'تأیید کد یک‌بارمصرف امن'}
+                {step === 'phone' ? 'ورود به پنل اعضای پروشات' : 'کد تأیید را وارد کنید'}
               </h1>
               <p className="text-[11px] sm:text-xs text-[#8A857B] mt-1 sm:mt-1.5 leading-relaxed">
                 {step === 'phone'
-                  ? 'پاسپورت دیجیتال کلوب، گیت تردد هوشمند و پرونده فیزیولوژی تمرین و تغذیه'
-                  : 'کد ۵ رقمی ارسال‌شده به تلفن همراه عضویت خود را وارد نمایید'}
+                  ? 'کارت ورود دیجیتال، برنامه تمرین و تغذیه و ارتباط مستقیم با مدیریت'
+                  : 'کد ۵ رقمی پیامک‌شده به شماره موبایل خود را وارد کنید'}
               </p>
             </div>
           </div>

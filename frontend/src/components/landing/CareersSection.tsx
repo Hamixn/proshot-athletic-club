@@ -33,18 +33,18 @@ export const CareersSection: React.FC = () => {
 
     const cleanName = fullName.trim();
     if (cleanName.length < 3) {
-      setError('لطفاً نام و نام خانوادگی خود را کامل وارد نمایید.');
+      setError('لطفاً نام و نام خانوادگی خود را کامل وارد کنید.');
       return;
     }
 
     if (!isValidIranianMobile(mobile)) {
-      setError('شماره تلفن همراه نامعتبر است. نمونه صحیح: ۰۹۱۲۳۴۵۶۷۸۹');
+      setError('شماره موبایل معتبر نیست. نمونه صحیح: ۰۹۱۷۱۲۳۴۵۶۷');
       return;
     }
 
     const cleanBackground = workBackground.trim();
     if (cleanBackground.length < 10) {
-      setError('لطفاً خلاصه سوابق کاری، مجموعه‌ها یا باشگاه‌های قبلی خود را ذکر فرمایید.');
+      setError('لطفاً خلاصه‌ای از سابقه کار یا باشگاه‌های قبلی خود بنویسید.');
       return;
     }
 
@@ -77,13 +77,13 @@ export const CareersSection: React.FC = () => {
         <div className="text-center max-w-2xl mx-auto mb-10 sm:mb-14">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#141418] border border-[#C9A96A]/30 text-[#C9A96A] text-[11px] sm:text-xs font-bold mb-3">
             <Briefcase className="w-3.5 h-3.5" />
-            <span>فرصت‌های شغلی و همکاری در شیراز</span>
+            <span>همکاری با تیم پروشات در شیراز</span>
           </div>
           <h2 className="text-2xl sm:text-4xl font-black text-[#F2EFE9] mb-3 leading-tight">
-            همکاری با کلوب‌های ورزشی پروشات
+            دعوت به همکاری و استخدام
           </h2>
           <p className="text-xs sm:text-sm text-[#8A857B] leading-relaxed">
-            اگر علاقه‌مند به فعالیت در محیطی حرفه‌ای، استاندارد و پویا در حوزه‌های مربیگری، پذیرش، تشریفات و خدمات هستید، فرم زیر را تکمیل فرمایید تا مدیریت منابع انسانی با شما تماس حاصل نماید.
+            اگر در مربیگری، پذیرش، امور مشتریان یا خدمات باشگاه تجربه و انگیزه دارید، فرم زیر را پر کنید تا بعد از بررسی سوابق با شما تماس بگیریم.
           </p>
         </div>
 
@@ -95,7 +95,7 @@ export const CareersSection: React.FC = () => {
               درخواست همکاری شما با موفقیت ثبت شد
             </h3>
             <p className="text-xs sm:text-sm text-[#8A857B] max-w-md mx-auto leading-relaxed">
-              رزومه و سوابق شما در بانک استعدادهای پروشات ثبت گردید. در صورت تطابق شرایط با نیاز شعب، همکاران ما با شما تماس خواهند گرفت.
+              اطلاعات و سوابق شما برای تیم پروشات ارسال شد. بعد از بررسی، در صورت هماهنگی با فرصت‌های باز شعب با شما تماس می‌گیریم.
             </p>
             <button
               type="button"
@@ -213,7 +213,7 @@ export const CareersSection: React.FC = () => {
                 rows={3}
                 value={workBackground}
                 onChange={(e) => setWorkBackground(e.target.value)}
-                placeholder="لطفاً نام باشگاه‌ها، مراکز ورزشی، سمت شغلی و مدت زمان فعالیت قبلی خود را شرح دهید..."
+                placeholder="نام باشگاه‌ها یا مجموعه‌های قبلی، سمت شغلی و مدت زمان همکاری خود را کوتاه بنویسید..."
                 className="w-full bg-[#141418] border border-[#F2EFE9]/15 hover:border-[#F2EFE9]/30 p-3 text-xs sm:text-sm text-[#F2EFE9] focus:outline-none focus:border-[#C9A96A] focus:ring-1 focus:ring-[#C9A96A]/50 transition-all rounded-[2px] leading-relaxed"
               />
             </div>
@@ -227,7 +227,7 @@ export const CareersSection: React.FC = () => {
                 rows={2}
                 value={certifications}
                 onChange={(e) => setCertifications(e.target.value)}
-                placeholder="مدارک فدراسیون، سرتیفیکیت‌های بین‌المللی، رشته تحصیلی، یا سایر نکات مرتبط..."
+                placeholder="مدارک مربیگری، سرتیفیکیت‌ها، رشته تحصیلی یا هر نکته‌ای که دوست دارید بدانیم..."
                 className="w-full bg-[#141418] border border-[#F2EFE9]/15 hover:border-[#F2EFE9]/30 p-3 text-xs sm:text-sm text-[#F2EFE9] focus:outline-none focus:border-[#C9A96A] focus:ring-1 focus:ring-[#C9A96A]/50 transition-all rounded-[2px] leading-relaxed"
               />
             </div>
@@ -238,7 +238,7 @@ export const CareersSection: React.FC = () => {
               className="w-full py-3.5 sm:py-4 bg-[#C9A96A] hover:bg-[#d8b97a] active:scale-[0.99] text-[#070708] text-xs sm:text-sm font-black transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 rounded-[2px] shadow-lg shadow-[#C9A96A]/10"
             >
               <Award className="w-4 h-4" />
-              <span>{loading ? 'در حال ارسال اطلاعات...' : 'ارسال درخواست همکاری و رزومه'}</span>
+              <span>{loading ? 'در حال ارسال...' : 'ارسال درخواست همکاری'}</span>
             </button>
           </form>
         )}
