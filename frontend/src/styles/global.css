@@ -429,6 +429,21 @@ html[data-motion="lite"] .footer-wordmark {
   }
 }
 
+.proshot-member-center-app select.appearance-none {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  background-image: none !important;
+}
+
+.proshot-member-center-app select.appearance-none::-ms-expand {
+  display: none;
+}
+
+.proshot-member-center-app select.appearance-none::picker-icon {
+  display: none;
+}
+
 .proshot-member-center-app button:focus-visible,
 .proshot-member-center-app input:focus-visible,
 .proshot-member-center-app select:focus-visible,
