@@ -157,8 +157,18 @@ export const AmbientShaderCanvas: React.FC<AmbientShaderCanvasProps> = ({
     let isVisible = true;
     const start = performance.now();
 
+    let contextLost = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost, false);
+
     const render = (now: number) => {
       rafId = 0;
+      if (contextLost) return;
       if (!document.hidden && isVisible) {
         const elapsed = reducedMotion ? 0 : (now - start) * 0.001;
         pointerX += (targetX - pointerX) * 0.06;
@@ -201,13 +211,16 @@ export const AmbientShaderCanvas: React.FC<AmbientShaderCanvasProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       io.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('scroll', onScroll);
       ro.disconnect();
-      gl.deleteBuffer(buffer);
-      gl.deleteProgram(program);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
+      if (!contextLost) {
+        gl.deleteBuffer(buffer);
+        gl.deleteProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      }
     };
   }, []);
 

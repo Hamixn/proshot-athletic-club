@@ -20,10 +20,13 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -97,17 +100,62 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Serve static files from /assets or /dist
+  // Serve static files from /assets or /dist with path-containment and HTTP Range support
+  const decodedPath = decodeURIComponent(url.pathname);
+  let baseDir = DIST_DIR;
   let filePath = '';
-  if (url.pathname.startsWith('/assets/')) {
-    filePath = path.join(ROOT_DIR, url.pathname);
+  if (decodedPath.startsWith('/assets/')) {
+    const distAsset = path.resolve(DIST_DIR, decodedPath.slice(1));
+    if (distAsset.startsWith(DIST_DIR + path.sep) && fs.existsSync(distAsset) && fs.statSync(distAsset).isFile()) {
+      baseDir = DIST_DIR;
+      filePath = distAsset;
+    } else {
+      baseDir = ASSETS_DIR;
+      filePath = path.resolve(ROOT_DIR, decodedPath.slice(1));
+    }
   } else {
-    filePath = path.join(DIST_DIR, url.pathname === '/' ? 'index.html' : url.pathname);
+    baseDir = DIST_DIR;
+    const rel = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+    filePath = path.resolve(DIST_DIR, rel);
   }
 
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+  const isContained = filePath === baseDir || filePath.startsWith(baseDir + path.sep);
+  if (isContained && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const rangeHeader = req.headers.range;
+
+    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+      const [rawStart, rawEnd] = rangeHeader.replace(/^bytes=/, '').split('-');
+      let start = rawStart ? parseInt(rawStart, 10) : 0;
+      let end = rawEnd ? parseInt(rawEnd, 10) : total - 1;
+      if (!rawStart && rawEnd) {
+        start = Math.max(0, total - parseInt(rawEnd, 10));
+        end = total - 1;
+      }
+      if (isNaN(start) || isNaN(end) || start < 0 || end >= total || start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+        res.end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Type': contentType,
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(chunkSize),
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Length': String(total),
+      'Accept-Ranges': 'bytes',
+    });
     fs.createReadStream(filePath).pipe(res);
     return;
   }

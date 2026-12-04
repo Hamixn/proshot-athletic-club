@@ -7,19 +7,34 @@ initDatabase();
 
 const QR_SECRET = process.env.PROSHOT_QR_SECRET || 'proshot_standalone_hmac_secret_v1';
 const SESSION_SECRET = process.env.PROSHOT_SESSION_SECRET || 'proshot_session_secret_v1';
+const STAFF_PIN = process.env.PROSHOT_STAFF_PIN || '24680';
 
-export function signSessionToken(memberId: number): string {
-  const payload = JSON.stringify({ mid: memberId, iat: Math.floor(Date.now() / 1000) });
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export interface SessionPayload {
+  id: number;
+  role: 'member' | 'staff';
+}
+
+export function signSessionToken(subjectId: number, role: 'member' | 'staff' = 'member'): string {
+  const payload = JSON.stringify({ mid: subjectId, role, iat: Math.floor(Date.now() / 1000) });
   const b64 = Buffer.from(payload).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(b64).digest('base64url');
   return `${b64}.${sig}`;
 }
 
-export function verifySessionToken(token?: string | null): number | null {
+export function verifySessionToken(token?: string | null): SessionPayload | null {
   if (!token || !token.includes('.')) return null;
-  const [b64, sig] = token.split('.');
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
   const expected = crypto.createHmac('sha256', SESSION_SECRET).update(b64).digest('base64url');
-  if (sig !== expected) return null;
+  if (!safeEqual(sig, expected)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
     // Enforce 24h expiration (86400 seconds)
@@ -27,7 +42,9 @@ export function verifySessionToken(token?: string | null): number | null {
     if (typeof parsed.iat === 'number' && nowSec - parsed.iat > 86400) {
       return null;
     }
-    return typeof parsed.mid === 'number' ? parsed.mid : null;
+    if (typeof parsed.mid !== 'number') return null;
+    const role: 'member' | 'staff' = parsed.role === 'staff' ? 'staff' : 'member';
+    return { id: parsed.mid, role };
   } catch {
     return null;
   }
@@ -106,23 +123,56 @@ export async function handleApiRequest(
 ): Promise<ApiResponse> {
   const endpoint = pathname.replace(/^\/api\/v1/, '') || '/';
   const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-  const currentMemberId = verifySessionToken(bearer);
+  const session = verifySessionToken(bearer);
+  const currentMemberId = session?.id ?? null;
 
   // Require authentication for member-specific endpoints
   if (endpoint.startsWith('/me')) {
-    if (!currentMemberId) {
+    if (!session) {
       return { status: 401, body: { success: false, message: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' } };
     }
   }
 
-  // Require authentication for staff and admin endpoints
-  if (endpoint.startsWith('/admin') || endpoint.startsWith('/staff')) {
-    if (!currentMemberId) {
+  // Require staff-role authentication for staff, admin, and turnstile check-in endpoints
+  if (
+    endpoint.startsWith('/admin') ||
+    endpoint.startsWith('/staff') ||
+    endpoint.startsWith('/checkin') ||
+    endpoint === '/auth/staff-me'
+  ) {
+    if (!session) {
       return { status: 401, body: { success: false, message: 'دسترسی غیرمجاز. لطفاً وارد سیستم پرسنلی شوید.' } };
+    }
+    if (session.role !== 'staff') {
+      return { status: 403, body: { success: false, message: 'این بخش صرفاً ویژه پرسنل پذیرش باشگاه است.' } };
     }
   }
 
   // ── 1. Auth Endpoints ──
+  if (endpoint === '/auth/staff-login' && method === 'POST') {
+    const pin = toLatinDigits(String(body?.pin || '')).trim();
+    if (!pin || !safeEqual(pin, STAFF_PIN)) {
+      return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
+    }
+    const staffToken = signSessionToken(1, 'staff');
+    return {
+      status: 200,
+      body: {
+        success: true,
+        token: staffToken,
+        role: 'staff',
+        message: 'ورود به کنسول پرسنلی با موفقیت انجام شد.',
+      },
+    };
+  }
+
+  if (endpoint === '/auth/staff-me' && method === 'GET') {
+    return {
+      status: 200,
+      body: { success: true, authenticated: true, role: 'staff' },
+    };
+  }
+
   if (endpoint === '/auth/request-otp' && method === 'POST') {
     const rawPhone = String(body?.phone || '');
     if (!isValidIranianMobile(rawPhone)) {
@@ -140,20 +190,14 @@ export async function handleApiRequest(
       VALUES (?, ?, ?)
     `).run(normalized, code, expiresAt);
 
-    // Ensure member exists for this phone number
+    // Ensure a basic unsubscribed member profile exists (never auto-grant free active VIP memberships)
     const existing = db.prepare('SELECT id FROM members WHERE mobile_normalized = ?').get(normalized) as any;
     if (!existing) {
-      const cleanLocal = toLatinDigits(rawPhone).replace(/^\+98/, '0');
-      const info = db.prepare(`
-        INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, gender, is_verified)
-        VALUES (?, 'عضو', 'پروشات', ?, ?, 'male', 1)
-      `).run(`GYM-${Math.floor(1000 + Math.random() * 9000)}`, cleanLocal, normalized);
-
-      const newMemberId = Number(info.lastInsertRowid);
+      const cleanLocal = toLatinDigits(rawPhone).replace(/^\+98/, '0').replace(/\s+/g, '');
       db.prepare(`
-        INSERT INTO memberships (member_id, branch_id, external_id, plan_name, status, starts_at, expires_at, is_current)
-        VALUES (?, 1, ?, 'اشتراک ۳ ماهه شعبه پریمیوم (سروناز)', 'active', '2026-10-01', '2027-02-01', 1)
-      `).run(newMemberId, `MEM-${Math.floor(1000 + Math.random() * 9000)}`);
+        INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, gender, is_verified)
+        VALUES (?, 'کاربر', 'پروشات', ?, ?, 'male', 0)
+      `).run(`GYM-${Math.floor(1000 + Math.random() * 9000)}`, cleanLocal, normalized);
     }
 
     return {
@@ -167,6 +211,10 @@ export async function handleApiRequest(
     const code = toLatinDigits(String(body?.code || '')).trim();
     const normalized = normalizePhone(rawPhone);
 
+    if (!isValidIranianMobile(rawPhone) || code.length !== 5) {
+      return { status: 400, body: { success: false, message: 'شماره موبایل یا کد ۵ رقمی معتبر نیست.' } };
+    }
+
     const otpRow = db.prepare(`
       SELECT * FROM otp_codes
       WHERE mobile_normalized = ? AND verified_at IS NULL
@@ -175,30 +223,32 @@ export async function handleApiRequest(
 
     const nowSec = Math.floor(Date.now() / 1000);
     if (!otpRow) {
-      if (code !== '12345') {
-        return { status: 400, body: { success: false, message: 'ابتدا درخواست کد تأیید دهید.' } };
-      }
-    } else {
-      if (otpRow.expires_at && otpRow.expires_at < nowSec) {
-        return { status: 400, body: { success: false, message: 'کد تأیید منقضی گردیده است. لطفاً کد جدید دریافت کنید.' } };
-      }
-      if (otpRow.attempts && otpRow.attempts >= 5) {
-        return { status: 429, body: { success: false, message: 'تعداد دفعات تلاش بیش از حد مجاز است. لطفاً کد جدید دریافت فرمایید.' } };
-      }
-      db.prepare(`UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
-
-      if (code !== '12345' && otpRow.code !== code) {
-        return { status: 400, body: { success: false, message: 'کد وارد شده صحیح نیست.' } };
-      }
-      db.prepare(`UPDATE otp_codes SET verified_at = datetime('now') WHERE id = ?`).run(otpRow.id);
+      return { status: 400, body: { success: false, message: 'ابتدا درخواست کد تأیید دهید.' } };
     }
+    if (otpRow.expires_at && otpRow.expires_at < nowSec) {
+      return { status: 400, body: { success: false, message: 'کد تأیید منقضی گردیده است. لطفاً کد جدید دریافت کنید.' } };
+    }
+    if (otpRow.attempts && otpRow.attempts >= 5) {
+      return { status: 429, body: { success: false, message: 'تعداد دفعات تلاش بیش از حد مجاز است. لطفاً کد جدید دریافت فرمایید.' } };
+    }
+    db.prepare(`UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
 
-    let memberRow = db.prepare('SELECT * FROM members WHERE mobile_normalized = ?').get(normalized) as any;
+    if (!safeEqual(String(otpRow.code), code)) {
+      return { status: 400, body: { success: false, message: 'کد وارد شده صحیح نیست.' } };
+    }
+    db.prepare(`UPDATE otp_codes SET verified_at = datetime('now') WHERE id = ?`).run(otpRow.id);
+
+    const memberRow = db.prepare('SELECT * FROM members WHERE mobile_normalized = ?').get(normalized) as any;
     if (!memberRow) {
-      memberRow = db.prepare('SELECT * FROM members WHERE id = 101').get() as any;
+      return { status: 404, body: { success: false, message: 'حساب کاربری برای این شماره یافت نشد.' } };
     }
 
-    const sessionToken = signSessionToken(memberRow.id);
+    if (!memberRow.is_verified) {
+      db.prepare('UPDATE members SET is_verified = 1 WHERE id = ?').run(memberRow.id);
+      memberRow.is_verified = 1;
+    }
+
+    const sessionToken = signSessionToken(memberRow.id, 'member');
     return {
       status: 200,
       body: {
@@ -267,7 +317,7 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/me/qr' && method === 'GET') {
-    const qrData = generateQrToken(currentMemberId);
+    const qrData = generateQrToken(currentMemberId!);
     return {
       status: 200,
       body: {
@@ -326,55 +376,155 @@ export async function handleApiRequest(
     const token = String(body?.token || '').trim();
     const branchId = Number(body?.branch_id || 1);
 
-    let memberId = 101;
-    if (token.includes('.')) {
-      const [b64, sig] = token.split('.');
-      try {
-        const rawPayload = Buffer.from(b64, 'base64').toString('utf8');
-        const expectedSig = crypto.createHmac('sha256', QR_SECRET).update(rawPayload).digest('hex');
-        const parsed = JSON.parse(rawPayload);
-
-        if (sig === expectedSig) {
-          const nowSec = Math.floor(Date.now() / 1000);
-          if (parsed.exp && parsed.exp < nowSec) {
-            return {
-              status: 400,
-              body: {
-                success: false,
-                message: 'بارکد منقضی شده است (بیش از ۳۰ ثانیه).',
-                data: { result: 'denied_invalid_qr', message: 'بارکد منقضی شده است.' },
-              },
-            };
-          }
-          const nonceRow = db.prepare('SELECT * FROM qr_nonces WHERE nonce = ?').get(parsed.nonce) as any;
-          if (nonceRow?.used_at) {
-            return {
-              status: 400,
-              body: {
-                success: false,
-                message: 'این بارکد قبلاً استفاده شده است.',
-                data: { result: 'denied_invalid_qr', message: 'بارکد یک‌بارمصرف قبلاً اسکن شده است.' },
-              },
-            };
-          }
-          if (nonceRow) {
-            db.prepare(`UPDATE qr_nonces SET used_at = datetime('now') WHERE id = ?`).run(nonceRow.id);
-          }
-          if (parsed.mid) memberId = Number(parsed.mid);
-        }
-      } catch {
-        // Fallback for manual demo tokens
-      }
+    const parts = token.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'فرمت بارکد نامعتبر است.',
+          data: { result: 'denied_invalid_qr', message: 'فرمت بارکد معتبر نیست.' },
+        },
+      };
     }
 
+    const [b64, sig] = parts;
+    let parsed: any;
+    try {
+      const rawPayload = Buffer.from(b64, 'base64').toString('utf8');
+      const expectedSig = crypto.createHmac('sha256', QR_SECRET).update(rawPayload).digest('hex');
+      if (!safeEqual(sig, expectedSig)) {
+        return {
+          status: 400,
+          body: {
+            success: false,
+            message: 'امضای امنیتی بارکد نامعتبر است.',
+            data: { result: 'denied_invalid_qr', message: 'بارکد معتبر نیست یا دستکاری شده است.' },
+          },
+        };
+      }
+      parsed = JSON.parse(rawPayload);
+    } catch {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'ساختار بارکد قابل خواندن نیست.',
+          data: { result: 'denied_invalid_qr', message: 'ساختار بارکد نامعتبر است.' },
+        },
+      };
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!parsed?.exp || Number(parsed.exp) < nowSec) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'بارکد منقضی شده است (بیش از ۳۰ ثانیه).',
+          data: { result: 'denied_invalid_qr', message: 'بارکد منقضی شده است.' },
+        },
+      };
+    }
+
+    const nonceRow = parsed?.nonce
+      ? (db.prepare('SELECT * FROM qr_nonces WHERE nonce = ?').get(String(parsed.nonce)) as any)
+      : null;
+
+    if (!nonceRow) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'شناسه امنیتی بارکد در سامانه ثبت نشده است.',
+          data: { result: 'denied_invalid_qr', message: 'بارکد نامعتبر است.' },
+        },
+      };
+    }
+
+    if (nonceRow.used_at) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'این بارکد قبلاً استفاده شده است.',
+          data: { result: 'denied_invalid_qr', message: 'بارکد یک‌بارمصرف قبلاً اسکن شده است.' },
+        },
+      };
+    }
+
+    const memberId = Number(parsed.mid);
     const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId) as any;
+    if (!memberRow) {
+      return {
+        status: 404,
+        body: {
+          success: false,
+          message: 'عضو مرتبط با این بارکد یافت نشد.',
+          data: { result: 'denied_invalid_qr', message: 'پرونده عضو یافت نشد.' },
+        },
+      };
+    }
+
+    // Consume single-use nonce before evaluating membership/policy
+    db.prepare(`UPDATE qr_nonces SET used_at = datetime('now') WHERE id = ?`).run(nonceRow.id);
+
     const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const todayDate = nowIso.slice(0, 10);
+    const membershipRow = db.prepare('SELECT * FROM memberships WHERE member_id = ? AND is_current = 1').get(memberId) as any;
+    const formattedMembership = formatMembership(membershipRow);
+    const branchRow = db.prepare('SELECT * FROM branches WHERE id = ?').get(branchId) as any;
+
+    if (!formattedMembership || !formattedMembership.is_active) {
+      db.prepare(`
+        INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
+        VALUES (?, ?, ?, ?, ?, 'qr', 'denied_expired')
+      `).run(memberId, branchId, membershipRow?.id ?? null, nowIso, todayDate);
+
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'اشتراک این عضو منقضی شده یا فعال نیست.',
+          data: {
+            result: 'denied_expired',
+            message: 'اشتراک عضو منقضی شده یا فعال نیست.',
+            member: formatMember(memberRow),
+            membership: formattedMembership,
+          },
+        },
+      };
+    }
+
+    if (
+      branchRow &&
+      ((branchRow.gender_policy === 'men' && memberRow.gender === 'female') ||
+        (branchRow.gender_policy === 'women' && memberRow.gender === 'male'))
+    ) {
+      db.prepare(`
+        INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
+        VALUES (?, ?, ?, ?, ?, 'qr', 'denied_gender')
+      `).run(memberId, branchId, membershipRow.id, nowIso, todayDate);
+
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'شعبه انتخابی با جنسیت ثبت‌شده عضو همخوانی ندارد.',
+          data: {
+            result: 'denied_gender',
+            message: 'عدم تطابق جنسیت با ضوابط شعبه انتخابی.',
+            member: formatMember(memberRow),
+            membership: formattedMembership,
+          },
+        },
+      };
+    }
 
     const info = db.prepare(`
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
-      VALUES (?, ?, 1, ?, ?, 'qr', 'approved')
-    `).run(memberId, branchId, nowIso, todayDate);
+      VALUES (?, ?, ?, ?, ?, 'qr', 'approved')
+    `).run(memberId, branchId, membershipRow.id, nowIso, todayDate);
 
     return {
       status: 200,
@@ -385,13 +535,18 @@ export async function handleApiRequest(
           message: 'ورود با موفقیت ثبت شد. تمرین خوبی داشته باشید!',
           attendance_id: Number(info.lastInsertRowid),
           member: formatMember(memberRow),
+          membership: formattedMembership,
         },
       },
     };
   }
 
-  if (endpoint === '/checkin/search' && method === 'GET') {
-    const q = (searchParams.get('q') || '').trim();
+  if (endpoint === '/checkin/search' && (method === 'GET' || method === 'POST')) {
+    const q = String(
+      method === 'POST'
+        ? (body?.query ?? body?.q ?? '')
+        : (searchParams.get('q') || searchParams.get('query') || '')
+    ).trim();
     const rows = db.prepare(`
       SELECT * FROM members
       WHERE first_name LIKE ? OR last_name LIKE ? OR mobile LIKE ? OR external_id LIKE ?
@@ -408,16 +563,46 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/checkin/member' && method === 'POST') {
-    const memberId = Number(body?.member_id || 101);
+    const memberId = Number(body?.member_id);
     const branchId = Number(body?.branch_id || 1);
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return { status: 400, body: { success: false, message: 'شناسه عضو معتبر نیست.' } };
+    }
     const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId) as any;
+    if (!memberRow) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+
     const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const todayDate = nowIso.slice(0, 10);
+    const membershipRow = db.prepare('SELECT * FROM memberships WHERE member_id = ? AND is_current = 1').get(memberId) as any;
+    const formattedMembership = formatMembership(membershipRow);
+
+    if (!formattedMembership || !formattedMembership.is_active) {
+      db.prepare(`
+        INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
+        VALUES (?, ?, ?, ?, ?, 'search', 'denied_expired')
+      `).run(memberId, branchId, membershipRow?.id ?? null, nowIso, todayDate);
+
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'اشتراک عضو منقضی شده یا فعال نیست.',
+          data: {
+            result: 'denied_expired',
+            message: 'اشتراک عضو منقضی شده یا فعال نیست.',
+            member: formatMember(memberRow),
+            membership: formattedMembership,
+          },
+        },
+      };
+    }
 
     const info = db.prepare(`
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
-      VALUES (?, ?, 1, ?, ?, 'search', 'approved')
-    `).run(memberId, branchId, nowIso, todayDate);
+      VALUES (?, ?, ?, ?, ?, 'search', 'approved')
+    `).run(memberId, branchId, membershipRow.id, nowIso, todayDate);
 
     return {
       status: 200,
@@ -428,23 +613,31 @@ export async function handleApiRequest(
           message: 'ورود دستی با موفقیت ثبت گردید.',
           attendance_id: Number(info.lastInsertRowid),
           member: formatMember(memberRow),
+          membership: formattedMembership,
         },
       },
     };
   }
 
   if (endpoint === '/checkin/override' && method === 'POST') {
-    const memberId = Number(body?.member_id || 101);
+    const memberId = Number(body?.member_id);
     const branchId = Number(body?.branch_id || 1);
-    const reason = String(body?.reason || 'تأیید پذیرش');
+    const reason = String(body?.reason || '').trim() || 'تأیید پذیرش';
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return { status: 400, body: { success: false, message: 'شناسه عضو معتبر نیست.' } };
+    }
     const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId) as any;
+    if (!memberRow) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+    const membershipRow = db.prepare('SELECT * FROM memberships WHERE member_id = ? AND is_current = 1').get(memberId) as any;
     const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const todayDate = nowIso.slice(0, 10);
 
     const info = db.prepare(`
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result, override_reason)
-      VALUES (?, ?, 1, ?, ?, 'manual', 'override', ?)
-    `).run(memberId, branchId, nowIso, todayDate, reason);
+      VALUES (?, ?, ?, ?, ?, 'manual', 'override', ?)
+    `).run(memberId, branchId, membershipRow?.id ?? null, nowIso, todayDate, reason);
 
     return {
       status: 200,
@@ -462,22 +655,29 @@ export async function handleApiRequest(
 
   if (endpoint === '/checkin/today' && method === 'GET') {
     const branchId = Number(searchParams.get('branch_id') || 1);
+    const targetDate = searchParams.get('date') || new Date().toISOString().slice(0, 10);
     const rows = db.prepare(`
-      SELECT a.*, b.name as branch_name, b.slug as branch_slug, m.first_name, m.last_name
+      SELECT a.*, b.name as branch_name, b.slug as branch_slug, m.first_name, m.last_name, m.mobile
       FROM attendance a
       LEFT JOIN branches b ON b.id = a.branch_id
       LEFT JOIN members m ON m.id = a.member_id
-      WHERE a.branch_id = ?
+      WHERE a.branch_id = ? AND a.check_date = ?
       ORDER BY a.checked_in_at DESC
       LIMIT 50
-    `).all(branchId) as any[];
+    `).all(branchId, targetDate) as any[];
 
     const records = rows.map((r) => {
       const timePart = (r.checked_in_at.split(' ')[1] || '18:00').slice(0, 5);
+      const fullName = `${r.first_name || ''} ${r.last_name || ''}`.trim() || `عضو #${r.member_id}`;
       return {
         id: r.id,
         member_id: r.member_id,
-        member_name: `${r.first_name || ''} ${r.last_name || ''}`.trim() || 'علیرضا محمدی',
+        member_name: fullName,
+        member: {
+          id: r.member_id,
+          full_name: fullName,
+          mobile: r.mobile || '',
+        },
         branch_id: r.branch_id,
         checked_in_at: r.checked_in_at,
         check_date: r.check_date,

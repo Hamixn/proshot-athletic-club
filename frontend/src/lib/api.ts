@@ -10,13 +10,35 @@ export class ApiError extends Error {
   }
 }
 
+function getConfiguredApiBase(): string {
+  const fromWindow = typeof window !== 'undefined' ? (window as any).proshotMC?.apiBase : '';
+  const fromEnv =
+    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL
+      ? String((import.meta as any).env.VITE_API_BASE_URL)
+      : '';
+  return String(fromWindow || fromEnv || '').trim();
+}
+
 function isStaticPreviewHost(): boolean {
   if (typeof window === 'undefined') return false;
+  // When an explicit API base URL is configured, never silently substitute mock data
+  if (getConfiguredApiBase()) return false;
   if ((window as any).proshotMC?.isMock === true) return true;
   const { hostname, protocol } = window.location;
   return (
     hostname.endsWith('github.io') ||
+    hostname === 'proshotgym.ir' ||
+    hostname === 'www.proshotgym.ir' ||
     protocol === 'file:'
+  );
+}
+
+function isStaffEndpoint(endpoint: string): boolean {
+  return (
+    endpoint.startsWith('/staff') ||
+    endpoint.startsWith('/admin') ||
+    endpoint.startsWith('/checkin') ||
+    endpoint === '/auth/staff-me'
   );
 }
 
@@ -211,6 +233,23 @@ function handleMockRequest(endpoint: string, _method: string, _body?: any): any 
     mockState.member.mobile = cleanLocal;
     mockState.member.mobile_normalized = normalizePhone(rawPhone);
     return { success: true, message: 'کد تأیید ارسال شد' };
+  }
+
+  if (endpoint === '/auth/staff-login') {
+    const pin = toLatinDigits(String(_body?.pin || '')).trim();
+    if (pin !== '24680') {
+      throw new ApiError('کد امنیتی پرسنل پذیرش نامعتبر است.', 401);
+    }
+    return {
+      success: true,
+      token: 'standalone_demo_staff_token',
+      role: 'staff',
+      message: 'ورود به کنسول پرسنلی با موفقیت انجام شد.',
+    };
+  }
+
+  if (endpoint === '/auth/staff-me') {
+    return { success: true, authenticated: true, role: 'staff' };
   }
 
   if (endpoint === '/auth/verify-otp') {
@@ -465,11 +504,15 @@ function handleMockRequest(endpoint: string, _method: string, _body?: any): any 
 
 export const api = {
   getBaseUrl(): string {
-    const configured = (typeof window !== 'undefined' && (window as any).proshotMC?.apiBase);
+    const configured = getConfiguredApiBase();
     if (configured) {
       return configured.replace(/\/$/, '');
     }
     return '/api/v1';
+  },
+
+  isStaticDemo(): boolean {
+    return isStaticPreviewHost();
   },
 
   getToken(): string {
@@ -486,6 +529,20 @@ export const api = {
     }
   },
 
+  getStaffToken(): string {
+    if (typeof window === 'undefined') return '';
+    return localStorage.getItem('ps_staff_token') || '';
+  },
+
+  setStaffToken(token: string | null): void {
+    if (typeof window === 'undefined') return;
+    if (token) {
+      localStorage.setItem('ps_staff_token', token);
+    } else {
+      localStorage.removeItem('ps_staff_token');
+    }
+  },
+
   async request<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const method = options.method || 'GET';
     const parsedBody = options.body
@@ -494,7 +551,7 @@ export const api = {
         : options.body
       : null;
 
-    // On static preview hosts (GitHub Pages), no Node/SQLite backend is present — run standalone demo state directly
+    // On static preview hosts without a configured backend URL, serve explicit demo state
     if (isStaticPreviewHost()) {
       return handleMockRequest(endpoint, method, parsedBody) as T;
     }
@@ -506,7 +563,7 @@ export const api = {
       headers.set('Content-Type', 'application/json');
     }
 
-    const token = this.getToken();
+    const token = isStaffEndpoint(endpoint) ? this.getStaffToken() : this.getToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -519,16 +576,14 @@ export const api = {
 
       const contentType = response.headers.get('content-type') || '';
       const isJson = contentType.includes('application/json');
-
-      // Static hosts without an API server return 404/405 HTML pages instead of JSON
-      if (!response.ok && !isJson && (response.status === 404 || response.status === 405 || response.status === 501)) {
-        return handleMockRequest(endpoint, method, parsedBody) as T;
-      }
-
-      const data = await response.json().catch(() => ({}));
+      const data = isJson ? await response.json().catch(() => ({})) : {};
 
       if (!response.ok) {
-        throw new ApiError(data.message || 'خطا در برقراری ارتباط با سرور', response.status, data);
+        throw new ApiError(
+          data.message || 'خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش فرمایید.',
+          response.status,
+          data
+        );
       }
 
       return data as T;
@@ -536,8 +591,10 @@ export const api = {
       if (err instanceof ApiError) {
         throw err;
       }
-      // Fallback to local state if standalone server is unreachable
-      return handleMockRequest(endpoint, method, parsedBody) as T;
+      throw new ApiError(
+        'امکان اتصال به سرور در حال حاضر وجود ندارد. لطفاً اتصال اینترنت خود را بررسی کرده یا با پذیرش شعبه تماس بگیرید.',
+        0
+      );
     }
   },
 

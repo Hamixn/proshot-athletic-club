@@ -290,9 +290,9 @@ function seedInitialData(): void {
       'men'
     );
     insertBranch.run(
-      'لیدی (قدوسی — بانوان)',
+      'پروشات پلاس بانوان (قدوسی شرقی)',
       'plus-women',
-      'شیراز، میدان مطهری، ابتدای بلوار قدوسی شرقی، مجتمع تجاری سلطانیه',
+      'شیراز، ابتدای بلوار قدوسی شرقی، مجتمع تجاری سلطانیه',
       '07138440112',
       'women'
     );
@@ -310,6 +310,14 @@ function seedInitialData(): void {
       '07132283545',
       'women'
     );
+  } else {
+    // Keep Branch 03 name & address synced on existing databases
+    db.prepare(`
+      UPDATE branches
+      SET name = 'پروشات پلاس بانوان (قدوسی شرقی)',
+          address = 'شیراز، ابتدای بلوار قدوسی شرقی، مجتمع تجاری سلطانیه'
+      WHERE slug = 'plus-women' AND name LIKE '%لیدی%'
+    `).run();
   }
 
   const memberCount = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };

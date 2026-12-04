@@ -9,11 +9,13 @@ import '../styles/global.css';
 type ViewMode = 'landing' | 'member' | 'staff';
 
 function parseHashView(): ViewMode {
-  const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash === 'portal' || hash === 'member') return 'member';
-  if (hash === 'staff') return 'staff';
+  const raw = window.location.hash;
+  if (raw === '#/member' || raw === '#member') return 'member';
+  if (raw === '#/staff' || raw === '#staff') return 'staff';
   return 'landing';
 }
+
+const SECTION_ANCHOR_RE = /^#(clubs|disciplines|recovery|portal|careers|contact|top)$/;
 
 const ProshotWebsiteApp: React.FC = () => {
   const [view, setView] = useState<ViewMode>(() => parseHashView());
@@ -42,8 +44,33 @@ const ProshotWebsiteApp: React.FC = () => {
     if ((window as any).setMockBranchSlug) {
       (window as any).setMockBranchSlug(branchSlug);
     }
+    const scrollToHashSection = () => {
+      const hash = window.location.hash;
+      if (!SECTION_ANCHOR_RE.test(hash)) return;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (hash === '#top') {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
+          const el = document.querySelector(hash) as HTMLElement | null;
+          if (el) {
+            const offset = window.innerWidth >= 640 ? 80 : 60;
+            const top = el.getBoundingClientRect().top + window.scrollY - offset;
+            window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          }
+        });
+      });
+    };
+
+    scrollToHashSection();
+
     const onHashChange = () => {
-      setView(parseHashView());
+      const next = parseHashView();
+      setView(next);
+      if (next === 'landing') {
+        scrollToHashSection();
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);

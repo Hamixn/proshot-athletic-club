@@ -1,4 +1,4 @@
-import { toLatinDigits } from './jalali';
+import { toLatinDigits } from './jalali.ts';
 
 export function normalizePhone(raw: string): string {
   let cleaned = toLatinDigits(raw).replace(/[\s\-()+.]/g, '');

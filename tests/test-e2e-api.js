@@ -122,12 +122,55 @@ const qrRes = await handleApiRequest('GET', '/api/v1/me/qr', new URLSearchParams
 assert.strictEqual(qrRes.status, 200);
 assert.ok(qrRes.body.token.includes('.'), 'Expected signed QR token');
 
-const scanRes = await handleApiRequest(
+// Staff login & role separation checks
+const badStaffLogin = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), {
+  pin: '00000',
+});
+assert.strictEqual(badStaffLogin.status, 401, 'Invalid staff PIN must return 401');
+
+const staffLoginRes = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), {
+  pin: process.env.PROSHOT_STAFF_PIN || '24680',
+});
+assert.strictEqual(staffLoginRes.status, 200, 'Valid staff PIN must return 200');
+const staffAuthHeader = `Bearer ${staffLoginRes.body.token}`;
+
+// Regular member token must receive 403 Forbidden on staff/checkin endpoints
+const memberCheckinAttempt = await handleApiRequest(
   'POST',
   '/api/v1/checkin/scan',
   new URLSearchParams(),
   { token: qrRes.body.token, branch_id: 1 },
   authHeader
+);
+assert.strictEqual(memberCheckinAttempt.status, 403, 'Member token must be forbidden from /checkin/scan');
+
+const memberStaffPlansAttempt = await handleApiRequest(
+  'GET',
+  '/api/v1/staff/plans',
+  new URLSearchParams(),
+  {},
+  authHeader
+);
+assert.strictEqual(memberStaffPlansAttempt.status, 403, 'Member token must be forbidden from /staff/plans');
+
+// Forged / tampered QR token must be rejected with 400 (never silently approve member 101)
+const forgedQrRes = await handleApiRequest(
+  'POST',
+  '/api/v1/checkin/scan',
+  new URLSearchParams(),
+  { token: 'eyJtaWQiOjEwMX0.forged_invalid_signature', branch_id: 1 },
+  staffAuthHeader
+);
+assert.strictEqual(forgedQrRes.status, 400, 'Forged QR signature must be rejected');
+assert.strictEqual(forgedQrRes.body.data.result, 'denied_invalid_qr');
+
+// Valid QR scan by authenticated staff must succeed
+const scanRes = await handleApiRequest(
+  'POST',
+  '/api/v1/checkin/scan',
+  new URLSearchParams(),
+  { token: qrRes.body.token, branch_id: 1 },
+  staffAuthHeader
 );
 assert.strictEqual(scanRes.status, 200);
 assert.strictEqual(scanRes.body.data.result, 'approved');
@@ -138,9 +181,31 @@ const replayRes = await handleApiRequest(
   '/api/v1/checkin/scan',
   new URLSearchParams(),
   { token: qrRes.body.token, branch_id: 1 },
-  authHeader
+  staffAuthHeader
 );
 assert.strictEqual(replayRes.status, 400, 'Replayed QR token must be rejected');
+
+// Verify POST /checkin/search and GET /checkin/today return expected shapes
+const searchRes = await handleApiRequest(
+  'POST',
+  '/api/v1/checkin/search',
+  new URLSearchParams(),
+  { query: 'محمدی', branch_id: 1 },
+  staffAuthHeader
+);
+assert.strictEqual(searchRes.status, 200);
+assert.ok(searchRes.body.members.length >= 1, 'POST /checkin/search must find seeded member');
+
+const todayRes = await handleApiRequest(
+  'GET',
+  '/api/v1/checkin/today',
+  new URLSearchParams('branch_id=1'),
+  {},
+  staffAuthHeader
+);
+assert.strictEqual(todayRes.status, 200);
+assert.ok(todayRes.body.records.length >= 1, 'GET /checkin/today must include recent check-in');
+assert.ok(todayRes.body.records[0].member?.full_name, 'Today record must include nested member.full_name');
 
 const leadRes = await handleApiRequest('POST', '/api/v1/leads', new URLSearchParams(), {
   full_name: 'سارا رضایی',
@@ -150,7 +215,7 @@ const leadRes = await handleApiRequest('POST', '/api/v1/leads', new URLSearchPar
 });
 assert.strictEqual(leadRes.status, 200);
 assert.ok(leadRes.body.lead_id > 0);
-console.log('✅ 7. Standalone REST API (Auth, QR Anti-Replay, Check-in, Leads): Verified');
+console.log('✅ 7. Standalone REST API (Auth, Staff Role, QR Anti-Forgery & Replay, Check-in, Leads): Verified');
 
 // 8. Verify Zero WordPress Files Remain
 assert.strictEqual(fs.existsSync('x:/All/ProshotProject/proshot-member-center/proshot-member-center.php'), false);
@@ -167,12 +232,36 @@ assert.strictEqual(unauthQr.status, 401, 'Unauthenticated /me/qr must return 401
 const unauthStaff = await handleApiRequest('GET', '/api/v1/staff/plans', new URLSearchParams(), {});
 assert.strictEqual(unauthStaff.status, 401, 'Unauthenticated /staff/plans must return 401');
 
+const unauthCheckin = await handleApiRequest('POST', '/api/v1/checkin/search', new URLSearchParams(), { query: '09' });
+assert.strictEqual(unauthCheckin.status, 401, 'Unauthenticated /checkin/search must return 401');
+
+// Verify unrecognized mobile does NOT receive an automatic free active VIP membership
+const unknownPhone = '09170009988';
+const unknownOtp = await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), {
+  phone: unknownPhone,
+});
+assert.strictEqual(unknownOtp.status, 200);
+const unknownVerify = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), {
+  phone: unknownPhone,
+  code: '12345',
+});
+assert.strictEqual(unknownVerify.status, 200);
+const unknownMembership = await handleApiRequest(
+  'GET',
+  '/api/v1/me/membership',
+  new URLSearchParams(),
+  {},
+  `Bearer ${unknownVerify.body.token}`
+);
+assert.strictEqual(unknownMembership.status, 200);
+assert.strictEqual(unknownMembership.body.has_active, false, 'Unregistered mobile must NOT auto-receive an active VIP membership');
+
 const invalidLead = await handleApiRequest('POST', '/api/v1/leads', new URLSearchParams(), {
   full_name: '',
   mobile: '123',
 });
 assert.strictEqual(invalidLead.status, 400, 'Invalid lead payload must return 400');
-console.log('✅ 9. Security Lockdown (401 on unauthenticated /me and /staff, 400 validation): Verified');
+console.log('✅ 9. Security Lockdown (401/403 Auth, /checkin Guard, No Free VIP Auto-Grant, 400 Validation): Verified');
 
 // 10. Verify Careers & Recruitment API (/api/v1/careers)
 const careerRes = await handleApiRequest('POST', '/api/v1/careers', new URLSearchParams(), {

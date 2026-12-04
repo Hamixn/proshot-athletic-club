@@ -10,6 +10,8 @@ import { StaffPlanManager } from '../components/staff/StaffPlanManager';
 import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Input } from '../components/ui/Input';
 import { isPremiumBranch } from '../components/ui/BrandLogo';
 
 interface StaffCheckinProps {
@@ -17,6 +19,10 @@ interface StaffCheckinProps {
 }
 
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
+  const [staffAuthed, setStaffAuthed] = useState<boolean>(() => Boolean(api.getStaffToken()));
+  const [staffPin, setStaffPin] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'plans' | 'feedback'>('scanner');
@@ -27,6 +33,15 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [todayRecords, setTodayRecords] = useState<any[]>([]);
 
   useEffect(() => {
+    if (!staffAuthed) return;
+    api.get('/auth/staff-me').catch(() => {
+      api.setStaffToken(null);
+      setStaffAuthed(false);
+    });
+  }, [staffAuthed]);
+
+  useEffect(() => {
+    if (!staffAuthed) return;
     api.get('/branches')
       .then((res) => {
         const allowedIds = window.proshotMC?.branches || [];
@@ -41,7 +56,38 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
         }
       })
       .catch((err) => setError(err.message));
-  }, []);
+  }, [staffAuthed]);
+
+  const handleStaffLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    if (!staffPin.trim()) {
+      setAuthError('لطفاً کد امنیتی پرسنل پذیرش را وارد نمایید.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await api.post<{ success: boolean; token: string }>('/auth/staff-login', {
+        pin: staffPin.trim(),
+      });
+      if (res.token) {
+        api.setStaffToken(res.token);
+        setStaffPin('');
+        setStaffAuthed(true);
+      }
+    } catch (err: any) {
+      setAuthError(err?.message || 'کد امنیتی پرسنل پذیرش نامعتبر است.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleStaffLogout = () => {
+    api.setStaffToken(null);
+    setStaffAuthed(false);
+    setResult(null);
+    setError(null);
+  };
 
   const handleScan = async (token: string) => {
     if (!selectedBranchId) return;
@@ -124,11 +170,55 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     <div className="min-h-screen bg-[#0A0A0B] text-[#EDE8DF] pb-20">
       <Header
         subtitle="کنسول پذیرش، برنامه‌ها و کنترل تردد"
+        showLogout={staffAuthed}
+        onLogout={handleStaffLogout}
         branchSlug={currentBranch?.slug}
         branchName={currentBranch?.name}
         onBackToSite={onBackToSite}
       />
 
+      {!staffAuthed ? (
+        <main className="max-w-md mx-auto px-4 sm:px-5 py-12 sm:py-20">
+          <Card variant="gold" className="p-6 sm:p-8 space-y-6">
+            <div className="space-y-1.5 border-b border-[#EDE8DF]/10 pb-4">
+              <span className="eyebrow-latin text-[#C9A96A] block">RECEPTION CONSOLE</span>
+              <h1 className="text-xl font-black text-[#EDE8DF]">
+                ورود به کنسول پرسنل پذیرش
+              </h1>
+              <p className="text-xs text-[#8A857B] leading-relaxed">
+                این بخش اختصاصی پرسنل پذیرش، اسکن گیت تردد و مدیریت برنامه‌های ورزشی شعب پروشات است.
+              </p>
+            </div>
+
+            {authError && <Alert type="error">{authError}</Alert>}
+
+            <form onSubmit={handleStaffLogin} noValidate className="space-y-5">
+              <Input
+                label="کد امنیتی پرسنل"
+                type="password"
+                inputMode="numeric"
+                dir="ltr"
+                placeholder="•••••"
+                value={staffPin}
+                onChange={(e) => setStaffPin(e.target.value)}
+                disabled={authLoading}
+                autoFocus
+                className="text-center text-lg font-mono tracking-widest"
+              />
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                className="w-full"
+                loading={authLoading}
+              >
+                تأیید و ورود به کنسول پذیرش
+              </Button>
+            </form>
+          </Card>
+        </main>
+      ) : (
       <main className="max-w-3xl mx-auto px-4 sm:px-5 py-5 sm:py-7 space-y-5 sm:space-y-6">
         {/* Clean Architectural Branch Selector Bar */}
         <div className="p-4 sm:p-6 rounded-[3px] border border-[#EDE8DF]/12 bg-[#111113] flex flex-wrap items-center justify-between gap-3 sm:gap-4">
@@ -156,7 +246,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 onChange={(e) => setSelectedBranchId(Number(e.target.value))}
               >
                 {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
+                  <option key={b.id} value={b.id} className="bg-[#0A0A0B] text-[#EDE8DF]">
                     {b.name}
                   </option>
                 ))}
@@ -278,6 +368,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
           </div>
         )}
       </main>
+      )}
     </div>
   );
 };
