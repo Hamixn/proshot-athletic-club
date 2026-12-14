@@ -26,6 +26,11 @@ export const CareersSection: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [lastSummary, setLastSummary] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const selectedBranchInfo = SHIRAZ_BRANCHES.find((b) => b.slug === branchSlug) || SHIRAZ_BRANCHES[0];
+  const isStaticMode = api.isStaticDemo();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,6 +63,12 @@ export const CareersSection: React.FC = () => {
         work_background: cleanBackground,
         certifications: certifications.trim(),
       });
+      setLastSummary(
+        `درخواست همکاری پروشات\nنام: ${cleanName}\nموبایل: ${mobile}\nسمت: ${role}\nشعبه: ${
+          branchSlug === 'all' ? 'تمام شعب شیراز' : selectedBranchInfo.name
+        }\nسوابق: ${cleanBackground}${certifications.trim() ? `\nمدارک: ${certifications.trim()}` : ''}`
+      );
+      setCopied(false);
       setSuccess(true);
       setFullName('');
       setMobile('');
@@ -89,21 +100,47 @@ export const CareersSection: React.FC = () => {
 
         {/* Success Banner */}
         {success ? (
-          <div className="p-6 sm:p-10 bg-[#0F120E] border border-[#4ADE80]/30 text-center space-y-3">
+          <div className="p-6 sm:p-10 bg-[#0F120E] border border-[#4ADE80]/30 text-center space-y-4">
             <CheckCircle2 className="w-10 h-10 text-[#4ADE80] mx-auto" />
             <h3 className="text-lg sm:text-xl font-bold text-[#F2EFE9]">
-              درخواست همکاری شما با موفقیت ثبت شد
+              {isStaticMode ? 'درخواست همکاری شما آماده ارسال است' : 'درخواست همکاری شما با موفقیت ثبت شد'}
             </h3>
             <p className="text-xs sm:text-sm text-[#8A857B] max-w-md mx-auto leading-relaxed">
-              اطلاعات و سوابق شما برای تیم پروشات ارسال شد. بعد از بررسی، در صورت هماهنگی با فرصت‌های باز شعب با شما تماس می‌گیریم.
+              {isStaticMode
+                ? 'برای پیگیری سریع‌تر و ثبت نهایی در پذیرش، می‌توانید مستقیم با شعبه مورد نظرتان تماس بگیرید یا متن درخواست خود را کپی کرده و در دایرکت اینستاگرام پروشات ارسال کنید.'
+                : 'اطلاعات و سوابق شما برای تیم پروشات ارسال شد. بعد از بررسی، در صورت هماهنگی با فرصت‌های باز شعب با شما تماس می‌گیریم.'}
             </p>
-            <button
-              type="button"
-              onClick={() => setSuccess(false)}
-              className="mt-4 px-5 py-2 bg-[#17171C] border border-[#F2EFE9]/20 text-xs font-bold text-[#EDE8DF] hover:bg-[#202026] transition-colors cursor-pointer"
-            >
-              ثبت درخواست دیگر
-            </button>
+
+            {isStaticMode && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <a
+                  href={`tel:${selectedBranchInfo.phone || '07138440107'}`}
+                  className="min-h-[44px] px-4 py-2.5 bg-[#C9A96A] hover:bg-[#d8b97a] text-[#070708] text-xs font-black inline-flex items-center gap-2 rounded-[2px] transition-colors"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>تماس با پذیرش ({selectedBranchInfo.phoneDisplay})</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(lastSummary).then(() => setCopied(true)).catch(() => {});
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 bg-[#17171C] border border-[#C9A96A]/40 text-xs font-bold text-[#EDE8DF] hover:border-[#C9A96A] rounded-[2px] transition-colors cursor-pointer"
+                >
+                  {copied ? '✓ متن درخواست کپی شد' : 'کپی متن درخواست'}
+                </button>
+              </div>
+            )}
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setSuccess(false)}
+                className="min-h-[44px] px-5 py-2.5 bg-[#17171C] border border-[#F2EFE9]/20 text-xs font-bold text-[#EDE8DF] hover:bg-[#202026] transition-colors cursor-pointer rounded-[2px]"
+              >
+                ثبت درخواست دیگر
+              </button>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} noValidate className="bg-[#0E0E12] border border-[#F2EFE9]/12 p-5 sm:p-9 space-y-6">
