@@ -1,0 +1,14 @@
+{
+  "app": "proshot-club",
+  "port": 3001,
+  "platform": "docker",
+  "build": {
+    "location": "iran"
+  },
+  "disks": [
+    {
+      "name": "proshot-data",
+      "mountTo": "/app/data"
+    }
+  ]
+}
