@@ -114,3 +114,28 @@ export async function sendOtpSms(phone: string, code: string): Promise<SmsSendRe
     return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
   }
 }
+
+export async function sendPatternSms(
+  phone: string,
+  patternCode: string,
+  variables: Record<string, string>
+): Promise<SmsSendResult> {
+  const cfg = getPanelPayamakConfig();
+  if (!cfg.apiKey || !patternCode) {
+    return { sent: false, skipped: true, provider: 'panelpayamak' };
+  }
+
+  try {
+    const res = await postPanelPayamak(`${cfg.baseUrl}/api/v1/send/fast`, {
+      token: cfg.apiKey,
+      from: cfg.sender,
+      numbers: JSON.stringify([formatIranianLocalMobile(phone)]),
+      type: 'pattern',
+      message: patternCode,
+      patterns: JSON.stringify(variables),
+    });
+    return res.ok ? { sent: true, provider: 'panelpayamak' } : { sent: false, provider: 'panelpayamak', error: res.error };
+  } catch (err: any) {
+    return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
+  }
+}
