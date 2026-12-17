@@ -1,0 +1,116 @@
+import { toLatinDigits } from '../frontend/src/lib/jalali.ts';
+
+export interface SmsSendResult {
+  sent: boolean;
+  skipped?: boolean;
+  provider: 'panelpayamak';
+  error?: string;
+}
+
+export interface PanelPayamakConfig {
+  baseUrl: string;
+  apiKey: string;
+  sender: string;
+  patternCode: string;
+  patternVar: string;
+}
+
+export function getPanelPayamakConfig(): PanelPayamakConfig {
+  return {
+    baseUrl: (process.env.PANELPAYAMAK_BASE_URL || 'https://panelpayamak.com').replace(/\/$/, ''),
+    apiKey: (process.env.PANELPAYAMAK_API_KEY || '').trim(),
+    sender: (process.env.PANELPAYAMAK_SENDER || 'خدماتی').trim(),
+    patternCode: (process.env.PANELPAYAMAK_PATTERN_CODE || '').trim(),
+    patternVar: (process.env.PANELPAYAMAK_PATTERN_VAR || 'code').trim(),
+  };
+}
+
+export function formatIranianLocalMobile(rawPhone: string): string {
+  const digits = toLatinDigits(rawPhone).replace(/[\s\-()+.]/g, '');
+  if (digits.startsWith('98') && digits.length === 12) {
+    return '0' + digits.slice(2);
+  }
+  return digits;
+}
+
+/**
+ * Builds a PanelPayamak `/api/v1/send/fast` request matching the official WBS.pdf spec:
+ * POST multipart/form-data with `token`, `from`, `numbers`, `type`, `message`, and optional `patterns`.
+ */
+export function buildPanelPayamakRequest(
+  phone: string,
+  code: string,
+  cfg: PanelPayamakConfig,
+  forceDirectMessage = false
+): { url: string; fields: Record<string, string> } {
+  const recipient = formatIranianLocalMobile(phone);
+  const url = `${cfg.baseUrl}/api/v1/send/fast`;
+
+  if (cfg.patternCode && !forceDirectMessage) {
+    return {
+      url,
+      fields: {
+        token: cfg.apiKey,
+        from: cfg.sender,
+        numbers: JSON.stringify([recipient]),
+        type: 'pattern',
+        message: cfg.patternCode,
+        patterns: JSON.stringify({ [cfg.patternVar]: code }),
+      },
+    };
+  }
+
+  return {
+    url,
+    fields: {
+      token: cfg.apiKey,
+      from: cfg.sender,
+      numbers: JSON.stringify([recipient]),
+      type: 'message',
+      message: `کد ورود شما به پنل اعضای پروشات: ${code}\nلغو۱۱`,
+    },
+  };
+}
+
+async function postPanelPayamak(url: string, fields: Record<string, string>): Promise<{ ok: boolean; code?: number; error?: string }> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) {
+    form.append(k, v);
+  }
+  const res = await fetch(url, { method: 'POST', body: form });
+  const data: any = await res.json().catch(() => ({}));
+  if (res.ok && data?.status === 1000) {
+    return { ok: true };
+  }
+  const msg = data?.result?.messsage || data?.result?.message || data?.message || `HTTP ${res.status}`;
+  return { ok: false, code: Number(data?.result?.code), error: String(msg) };
+}
+
+export async function sendOtpSms(phone: string, code: string): Promise<SmsSendResult> {
+  const cfg = getPanelPayamakConfig();
+  if (!cfg.apiKey) {
+    return { sent: false, skipped: true, provider: 'panelpayamak' };
+  }
+
+  try {
+    const primary = buildPanelPayamakRequest(phone, code, cfg, false);
+    const res = await postPanelPayamak(primary.url, primary.fields);
+    if (res.ok) {
+      return { sent: true, provider: 'panelpayamak' };
+    }
+
+    // If pattern template is still pending approval (code 6), fall back to direct service-line SMS
+    if (cfg.patternCode && (res.code === 6 || res.error?.includes('مجوز'))) {
+      const fallback = buildPanelPayamakRequest(phone, code, cfg, true);
+      const fbRes = await postPanelPayamak(fallback.url, fallback.fields);
+      if (fbRes.ok) {
+        return { sent: true, provider: 'panelpayamak' };
+      }
+      return { sent: false, provider: 'panelpayamak', error: fbRes.error };
+    }
+
+    return { sent: false, provider: 'panelpayamak', error: res.error };
+  } catch (err: any) {
+    return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
+  }
+}

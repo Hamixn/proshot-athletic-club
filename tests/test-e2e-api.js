@@ -283,4 +283,23 @@ const invalidCareer = await handleApiRequest('POST', '/api/v1/careers', new URLS
 assert.strictEqual(invalidCareer.status, 400, 'Invalid career application must return 400');
 console.log('✅ 10. Careers & Recruitment API: Verified');
 
+import { buildPanelPayamakRequest, formatIranianLocalMobile } from '../server/sms.ts';
+
+assert.strictEqual(formatIranianLocalMobile('+989171234567'), '09171234567', 'SMS mobile formatting failed');
+const patternReq = buildPanelPayamakRequest('+989171234567', '54321', {
+  baseUrl: 'https://panelpayamak.com',
+  apiKey: 'test_key',
+  sender: 'خدماتی',
+  patternCode: '1',
+  patternVar: 'code',
+});
+assert.strictEqual(patternReq.url, 'https://panelpayamak.com/api/v1/send/fast');
+assert.strictEqual(patternReq.fields.token, 'test_key');
+assert.strictEqual(patternReq.fields.from, 'خدماتی');
+assert.strictEqual(patternReq.fields.numbers, '["09171234567"]');
+assert.strictEqual(patternReq.fields.type, 'pattern');
+assert.strictEqual(patternReq.fields.message, '1');
+assert.strictEqual(patternReq.fields.patterns, '{"code":"54321"}');
+console.log('✅ 11. PanelPayamak SMS Gateway Payload Builder: Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { db, initDatabase } from './db.ts';
 import { normalizePhone, isValidIranianMobile } from '../frontend/src/lib/phone.ts';
 import { toJalali, toPersianDigits, toLatinDigits } from '../frontend/src/lib/jalali.ts';
+import { sendOtpSms } from './sms.ts';
 
 initDatabase();
 
@@ -189,6 +190,18 @@ export async function handleApiRequest(
       INSERT INTO otp_codes (mobile_normalized, code, expires_at)
       VALUES (?, ?, ?)
     `).run(normalized, code, expiresAt);
+
+    // Dispatch real SMS via PanelPayamak when PANELPAYAMAK_API_KEY is configured
+    const smsResult = await sendOtpSms(normalized, code);
+    if (!smsResult.skipped && !smsResult.sent) {
+      return {
+        status: 502,
+        body: {
+          success: false,
+          message: 'ارسال پیامک کد تأیید با خطا مواجه شد. لطفاً لحظاتی دیگر مجدداً تلاش کنید.',
+        },
+      };
+    }
 
     // Ensure a basic unsubscribed member profile exists (never auto-grant free active VIP memberships)
     const existing = db.prepare('SELECT id FROM members WHERE mobile_normalized = ?').get(normalized) as any;
