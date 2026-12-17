@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 declare module 'jalaali-js' {
   export function toJalaali(
     gy: number,

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { db, initDatabase } from './db.ts';
 import { normalizePhone, isValidIranianMobile } from '../frontend/src/lib/phone.ts';
 import { toJalali, toPersianDigits, toLatinDigits } from '../frontend/src/lib/jalali.ts';
-import { sendOtpSms } from './sms.ts';
+import { getPanelPayamakConfig, sendOtpSms } from './sms.ts';
 
 initDatabase();
 
@@ -127,6 +127,24 @@ export async function handleApiRequest(
   const session = verifySessionToken(bearer);
   const currentMemberId = session?.id ?? null;
 
+  // Public health diagnostic endpoint (zero secrets exposed)
+  if (endpoint === '/health' && method === 'GET') {
+    db.prepare('SELECT 1 as ok').get();
+    const smsCfg = getPanelPayamakConfig();
+    return {
+      status: 200,
+      body: {
+        success: true,
+        status: 'ok',
+        db: true,
+        sms_configured: Boolean(smsCfg.apiKey),
+        sms_pattern_code: smsCfg.patternCode || null,
+        sms_sender: smsCfg.sender,
+        uptime_sec: Math.floor(process.uptime()),
+      },
+    };
+  }
+
   // Require authentication for member-specific endpoints
   if (endpoint.startsWith('/me')) {
     if (!session) {
@@ -180,11 +198,48 @@ export async function handleApiRequest(
       return { status: 400, body: { success: false, message: 'شماره موبایل واردشده معتبر نیست.' } };
     }
     const normalized = normalizePhone(rawPhone);
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // Rate-limit: enforce 60-second cooldown & max 5 OTPs per phone per rolling hour
+    const latestOtp = db.prepare(`
+      SELECT expires_at FROM otp_codes
+      WHERE mobile_normalized = ?
+      ORDER BY id DESC LIMIT 1
+    `).get(normalized) as any;
+    if (latestOtp?.expires_at) {
+      const issuedAt = Number(latestOtp.expires_at) - 180;
+      const elapsed = nowSec - issuedAt;
+      if (elapsed >= 0 && elapsed < 60) {
+        const waitSec = 60 - elapsed;
+        return {
+          status: 429,
+          body: {
+            success: false,
+            retry_after: waitSec,
+            message: `لطفاً ${toPersianDigits(waitSec)} ثانیه دیگر مجدداً درخواست کد دهید.`,
+          },
+        };
+      }
+    }
+    const recentCountRow = db.prepare(`
+      SELECT COUNT(*) as cnt FROM otp_codes
+      WHERE mobile_normalized = ? AND expires_at > ?
+    `).get(normalized, nowSec - 3420) as { cnt: number };
+    if (recentCountRow.cnt >= 5) {
+      return {
+        status: 429,
+        body: {
+          success: false,
+          message: 'تعداد درخواست‌های کد تأیید شما به سقف مجاز ساعتی رسیده است. لطفاً ساعتی دیگر تلاش کنید.',
+        },
+      };
+    }
+
     const isDevOrTest = process.env.NODE_ENV !== 'production' || process.env.OTP_DEV_MODE === 'true';
     const code = (isDevOrTest && process.env.FIXED_TEST_OTP)
       ? process.env.FIXED_TEST_OTP
       : (isDevOrTest ? '12345' : String(Math.floor(10000 + Math.random() * 90000)));
-    const expiresAt = Math.floor(Date.now() / 1000) + 180;
+    const expiresAt = nowSec + 180;
 
     db.prepare(`
       INSERT INTO otp_codes (mobile_normalized, code, expires_at)
@@ -285,6 +340,12 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/me/switch-branch' && method === 'POST') {
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        status: 403,
+        body: { success: false, message: 'تغییر شعبه اشتراک تنها توسط پذیرش باشگاه انجام می‌شود.' },
+      };
+    }
     const slug = String(body?.slug || 'premium');
     const branch = db.prepare('SELECT * FROM branches WHERE slug = ?').get(slug) as any;
     if (branch) {
@@ -303,20 +364,6 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/me/membership' && method === 'GET') {
-    const requestedBranchSlug = searchParams.get('branch_slug');
-    if (requestedBranchSlug) {
-      const branch = db.prepare('SELECT * FROM branches WHERE slug = ?').get(requestedBranchSlug) as any;
-      if (branch) {
-        const planName =
-          branch.slug === 'premium'
-            ? 'اشتراک ۳ ماهه شعبه پریمیوم (سروناز)'
-            : `اشتراک ۳ ماهه شعبه ${branch.name}`;
-        db.prepare(`
-          UPDATE memberships SET branch_id = ?, plan_name = ? WHERE member_id = ? AND is_current = 1
-        `).run(branch.id, planName, currentMemberId);
-      }
-    }
-
     const row = db.prepare('SELECT * FROM memberships WHERE member_id = ? AND is_current = 1').get(currentMemberId) as any;
     const formatted = formatMembership(row);
     return {

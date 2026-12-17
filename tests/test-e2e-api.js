@@ -98,8 +98,16 @@ for (const tbl of SCHEMA_TABLES) {
 }
 console.log(`✅ 6. Standalone SQLite Database Schema: All ${SCHEMA_TABLES.length} tables verified`);
 
-// 7. Test Live Standalone REST API Endpoints (OTP, QR, Scan, Plans, Feedback, Leads)
+// 7. Test Live Standalone REST API Endpoints (Health, OTP, Rate-Limit, QR, Scan, Plans, Feedback, Leads)
 import { handleApiRequest } from '../server/app.ts';
+
+// Clean previous OTP test rows and reset member 101 to branch 1 so repeated local test runs stay deterministic
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989121111111', '+989170009988', '+989170001122')").run();
+db.prepare("UPDATE memberships SET branch_id = 1 WHERE member_id = 101 AND is_current = 1").run();
+
+const healthRes = await handleApiRequest('GET', '/api/v1/health', new URLSearchParams(), {});
+assert.strictEqual(healthRes.status, 200);
+assert.strictEqual(healthRes.body.db, true, 'Health check must report db: true');
 
 const branchesRes = await handleApiRequest('GET', '/api/v1/branches', new URLSearchParams(), {});
 assert.strictEqual(branchesRes.status, 200);
@@ -110,6 +118,16 @@ const otpRes = await handleApiRequest('POST', '/api/v1/auth/request-otp', new UR
 });
 assert.strictEqual(otpRes.status, 200);
 
+// Verify OTP 60-second cooldown rate limit (429) on dedicated test phone
+const coolOtp1 = await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), {
+  phone: '09170001122',
+});
+assert.strictEqual(coolOtp1.status, 200);
+const coolOtp2 = await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), {
+  phone: '09170001122',
+});
+assert.strictEqual(coolOtp2.status, 429, 'Immediate duplicate OTP request must return 429 cooldown');
+
 const verifyRes = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), {
   phone: '09121111111',
   code: '12345',
@@ -118,6 +136,17 @@ assert.strictEqual(verifyRes.status, 200);
 assert.ok(verifyRes.body.token, 'Expected session token from verify-otp');
 
 const authHeader = `Bearer ${verifyRes.body.token}`;
+
+// Verify GET /me/membership?branch_slug=... is strictly read-only and does NOT mutate member branch
+const readOnlyMem = await handleApiRequest(
+  'GET',
+  '/api/v1/me/membership',
+  new URLSearchParams('branch_slug=plus-men'),
+  {},
+  authHeader
+);
+assert.strictEqual(readOnlyMem.status, 200);
+assert.strictEqual(readOnlyMem.body.membership.branch.slug, 'premium', 'GET /me/membership must NOT mutate member branch');
 const qrRes = await handleApiRequest('GET', '/api/v1/me/qr', new URLSearchParams(), {}, authHeader);
 assert.strictEqual(qrRes.status, 200);
 assert.ok(qrRes.body.token.includes('.'), 'Expected signed QR token');
@@ -281,7 +310,17 @@ const invalidCareer = await handleApiRequest('POST', '/api/v1/careers', new URLS
   work_background: '',
 });
 assert.strictEqual(invalidCareer.status, 400, 'Invalid career application must return 400');
-console.log('✅ 10. Careers & Recruitment API: Verified');
+
+const unauthCareers = await handleApiRequest('GET', '/api/v1/staff/careers', new URLSearchParams(), {});
+assert.strictEqual(unauthCareers.status, 401, 'Unauthenticated /staff/careers must return 401');
+
+const memberCareers = await handleApiRequest('GET', '/api/v1/staff/careers', new URLSearchParams(), {}, authHeader);
+assert.strictEqual(memberCareers.status, 403, 'Member token must be forbidden from /staff/careers');
+
+const staffCareers = await handleApiRequest('GET', '/api/v1/staff/careers', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(staffCareers.status, 200);
+assert.ok(staffCareers.body.applications.length >= 1, 'Expected submitted career application in /staff/careers');
+console.log('✅ 10. Careers & Recruitment API (POST + Staff Auth GET): Verified');
 
 import { buildPanelPayamakRequest, formatIranianLocalMobile } from '../server/sms.ts';
 

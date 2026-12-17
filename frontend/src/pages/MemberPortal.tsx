@@ -21,7 +21,7 @@ interface MemberPortalProps {
 
 export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
   const { isLoggedIn, requestOtp, verifyOtp, logout, loading: authLoading, error: authError } = useAuth();
-  const { membership, hasActive, loading: membershipLoading } = useMembership();
+  const { membership, hasActive, loading: membershipLoading } = useMembership(isLoggedIn);
 
   const [currentPhone, setCurrentPhone] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');

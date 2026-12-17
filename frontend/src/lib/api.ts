@@ -12,10 +12,7 @@ export class ApiError extends Error {
 
 function getConfiguredApiBase(): string {
   const fromWindow = typeof window !== 'undefined' ? (window as any).proshotMC?.apiBase : '';
-  const fromEnv =
-    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL
-      ? String((import.meta as any).env.VITE_API_BASE_URL)
-      : '';
+  const fromEnv = import.meta.env.VITE_API_BASE_URL || '';
   return String(fromWindow || fromEnv || '').trim();
 }
 

@@ -13,7 +13,8 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { isPremiumBranch } from '../components/ui/BrandLogo';
-import { ChevronDown } from 'lucide-react';
+import { toJalaliPersian } from '../lib/jalali';
+import { ChevronDown, Phone } from 'lucide-react';
 
 interface StaffCheckinProps {
   onBackToSite?: () => void;
@@ -26,12 +27,14 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'plans' | 'feedback'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'plans' | 'feedback' | 'careers'>('scanner');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any | null>(null);
   const [showOverride, setShowOverride] = useState(false);
   const [todayRecords, setTodayRecords] = useState<any[]>([]);
+  const [careerApps, setCareerApps] = useState<any[]>([]);
+  const [loadingCareers, setLoadingCareers] = useState(false);
 
   useEffect(() => {
     if (!staffAuthed) return;
@@ -158,11 +161,25 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     } catch {}
   };
 
+  const fetchCareers = async () => {
+    setLoadingCareers(true);
+    try {
+      const res = await api.get<{ success: boolean; applications: any[] }>('/staff/careers');
+      setCareerApps(res.applications || []);
+    } catch {}
+    finally {
+      setLoadingCareers(false);
+    }
+  };
+
   useEffect(() => {
+    if (!staffAuthed) return;
     if (activeTab === 'today') {
       fetchToday();
+    } else if (activeTab === 'careers') {
+      fetchCareers();
     }
-  }, [activeTab, selectedBranchId]);
+  }, [activeTab, selectedBranchId, staffAuthed]);
 
   const currentBranch = branches.find((b) => b.id === selectedBranchId);
   const isPremium = isPremiumBranch(currentBranch?.slug, currentBranch?.name);
@@ -286,7 +303,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
           <div className="space-y-6">
             <nav
               aria-label="بخش‌های پنل پذیرش"
-              className="grid grid-cols-2 sm:grid-cols-5 border-b border-[#EDE8DF]/12"
+              className="grid grid-cols-3 sm:grid-cols-6 border-b border-[#EDE8DF]/12"
             >
               {[
                 { id: 'scanner', label: 'اسکن بارکد' },
@@ -294,6 +311,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 { id: 'today', label: 'حاضرین امروز' },
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
+                { id: 'careers', label: 'استخدام' },
               ].map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -368,6 +386,71 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
               {activeTab === 'feedback' && (
                 <StaffFeedbackManager branchId={selectedBranchId || 1} />
+              )}
+
+              {activeTab === 'careers' && (
+                <Card>
+                  <CardHeader
+                    title="درخواست‌های همکاری و استخدام"
+                    subtitle={`مجموع درخواست‌های ثبت‌شده: ${careerApps.length} مورد`}
+                  />
+                  <CardContent className="p-0 divide-y divide-[#EDE8DF]/10">
+                    {loadingCareers ? (
+                      <div className="p-10 text-center text-xs text-[#8A857B]">
+                        در حال بارگذاری درخواست‌ها...
+                      </div>
+                    ) : careerApps.length === 0 ? (
+                      <div className="p-10 text-center text-xs text-[#8A857B]">
+                        هنوز درخواست همکاری ثبت نشده است.
+                      </div>
+                    ) : (
+                      careerApps.map((app) => (
+                        <div key={app.id} className="p-5 sm:p-6 space-y-2.5 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="font-black text-sm text-[#EDE8DF] block">
+                                {app.full_name}
+                              </span>
+                              <span className="text-[#C9A96A] font-bold block mt-0.5">
+                                {app.role}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <a
+                                href={`tel:${app.mobile}`}
+                                dir="ltr"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#C9A96A]/15 border border-[#C9A96A]/40 text-[#C9A96A] font-mono font-bold rounded-[2px] hover:bg-[#C9A96A] hover:text-[#070708] transition-colors"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>{app.mobile}</span>
+                              </a>
+                              {app.created_at && (
+                                <span className="text-[11px] text-[#8A857B] font-mono">
+                                  {toJalaliPersian(app.created_at)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-[#8A857B]">
+                            <span>شعبه: </span>
+                            <span className="text-[#EDE8DF] font-bold">
+                              {app.branch_slug === 'all' ? 'تمام شعب' : app.branch_slug}
+                            </span>
+                          </div>
+                          <p className="text-[#EDE8DF]/90 leading-relaxed whitespace-pre-line bg-[#0A0A0B] border border-[#EDE8DF]/10 p-3 rounded-[2px]">
+                            {app.work_background}
+                          </p>
+                          {app.certifications && (
+                            <p className="text-[11px] text-[#8A857B]">
+                              <span className="font-bold text-[#EDE8DF]/70">مدارک و توضیحات: </span>
+                              {app.certifications}
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
               )}
             </div>
           </div>
