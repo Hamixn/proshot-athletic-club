@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { db, initDatabase } from './db.ts';
 import { normalizePhone, isValidIranianMobile } from '../frontend/src/lib/phone.ts';
 import { toJalali, toPersianDigits, toLatinDigits } from '../frontend/src/lib/jalali.ts';
-import { getPanelPayamakConfig, sendOtpSms } from './sms.ts';
+import { getPanelPayamakConfig, sendOtpSms, sendWelcomeSms } from './sms.ts';
 
 initDatabase();
 
@@ -67,21 +67,75 @@ export function generateQrToken(memberId: number): { token: string; expires_at: 
   return { token, expires_at, ttl };
 }
 
+export function sanitizeJalaliDob(raw?: string | null): string | null {
+  if (!raw) return null;
+  const normalized = toLatinDigits(String(raw)).trim().replace(/-/g, '/');
+  const m = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (year < 1300 || year > 1398) return null;
+  if (month < 1 || month > 12) return null;
+  const maxDay = month <= 6 ? 31 : 30;
+  if (day < 1 || day > maxDay) return null;
+  return `${year}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+}
+
 function formatMember(row: any) {
   if (!row) return null;
+  const firstName = String(row.first_name || '').trim();
+  const lastName = String(row.last_name || '').trim();
+  const fullName = `${firstName} ${lastName}`.trim();
+  const homeBranch = row.home_branch_id
+    ? (db.prepare('SELECT id, name, slug FROM branches WHERE id = ?').get(row.home_branch_id) as any) || null
+    : null;
+  const dob = row.date_of_birth ? String(row.date_of_birth).trim() : null;
+  const needsProfile = !firstName || !lastName || fullName === 'کاربر پروشات' || !dob;
+
   return {
     id: row.id,
     external_id: row.external_id,
-    first_name: row.first_name,
-    last_name: row.last_name,
-    full_name: `${row.first_name} ${row.last_name}`.trim(),
+    first_name: firstName,
+    last_name: lastName,
+    full_name: fullName,
     mobile: row.mobile,
     mobile_normalized: row.mobile_normalized,
     national_code: row.national_code,
     gender: row.gender,
+    date_of_birth: dob,
+    date_of_birth_jalali: dob ? toPersianDigits(dob) : null,
+    home_branch_id: row.home_branch_id || null,
+    home_branch: homeBranch,
+    welcome_sent_at: row.welcome_sent_at || null,
+    needs_profile: needsProfile,
     is_verified: !!row.is_verified,
     created_at: row.created_at,
   };
+}
+
+async function maybeSendFirstTimeWelcome(memberRow: any): Promise<boolean> {
+  if (!memberRow || memberRow.welcome_sent_at) return false;
+  const name = `${String(memberRow.first_name || '').trim()} ${String(memberRow.last_name || '').trim()}`.trim() || 'ورزشکار';
+  const membershipRow = db.prepare('SELECT * FROM memberships WHERE member_id = ? AND is_current = 1').get(memberRow.id) as any;
+  const activeMembership = formatMembership(membershipRow);
+  const homeBranch = memberRow.home_branch_id
+    ? (db.prepare('SELECT name FROM branches WHERE id = ?').get(memberRow.home_branch_id) as { name?: string } | undefined)
+    : undefined;
+  const branch = activeMembership?.branch?.name || homeBranch?.name || 'پرتال آنلاین';
+  const date = activeMembership?.is_active ? activeMembership.expires_at_jalali : 'نامحدود (حساب کاربری)';
+
+  try {
+    const res = await sendWelcomeSms(memberRow.mobile_normalized, { name, branch, date });
+    if (res.sent || res.skipped) {
+      db.prepare(`UPDATE members SET welcome_sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(memberRow.id);
+      memberRow.welcome_sent_at = new Date().toISOString();
+      return true;
+    }
+  } catch {
+    // Do not block login or profile completion if SMS dispatch fails
+  }
+  return false;
 }
 
 function formatMembership(row: any) {
@@ -262,10 +316,11 @@ export async function handleApiRequest(
     const existing = db.prepare('SELECT id FROM members WHERE mobile_normalized = ?').get(normalized) as any;
     if (!existing) {
       const cleanLocal = toLatinDigits(rawPhone).replace(/^\+98/, '0').replace(/\s+/g, '');
+      const suffix = cleanLocal.replace(/^0/, '') || String(Math.floor(100000 + Math.random() * 900000));
       db.prepare(`
         INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, gender, is_verified)
-        VALUES (?, 'کاربر', 'پروشات', ?, ?, 'male', 0)
-      `).run(`GYM-${Math.floor(1000 + Math.random() * 9000)}`, cleanLocal, normalized);
+        VALUES (?, '', '', ?, ?, NULL, 0)
+      `).run(`GYM-${suffix}`, cleanLocal, normalized);
     }
 
     return {
@@ -316,6 +371,12 @@ export async function handleApiRequest(
       memberRow.is_verified = 1;
     }
 
+    const formattedBefore = formatMember(memberRow);
+    const welcomeSent =
+      formattedBefore && !formattedBefore.needs_profile && !memberRow.welcome_sent_at
+        ? await maybeSendFirstTimeWelcome(memberRow)
+        : false;
+
     const sessionToken = signSessionToken(memberRow.id, 'member');
     return {
       status: 200,
@@ -324,6 +385,7 @@ export async function handleApiRequest(
         token: sessionToken,
         nonce: sessionToken,
         member: formatMember(memberRow),
+        welcome_sent: welcomeSent,
         message: 'ورود موفقیت‌آمیز بود',
       },
     };
@@ -337,6 +399,46 @@ export async function handleApiRequest(
   if (endpoint === '/me' && method === 'GET') {
     const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(currentMemberId) as any;
     return { status: 200, body: { success: true, member: formatMember(memberRow) } };
+  }
+
+  if (endpoint === '/me/profile' && method === 'POST') {
+    const firstName = String(body?.first_name || '').trim();
+    const lastName = String(body?.last_name || '').trim();
+    const dob = sanitizeJalaliDob(body?.date_of_birth);
+
+    if (firstName.length < 2 || lastName.length < 2) {
+      return {
+        status: 400,
+        body: { success: false, message: 'لطفاً نام و نام خانوادگی خود را کامل وارد کنید.' },
+      };
+    }
+    if (!dob) {
+      return {
+        status: 400,
+        body: { success: false, message: 'لطفاً تاریخ تولد شمسی معتبر انتخاب کنید.' },
+      };
+    }
+
+    db.prepare(`
+      UPDATE members
+      SET first_name = ?, last_name = ?, date_of_birth = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(firstName, lastName, dob, currentMemberId);
+
+    const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(currentMemberId) as any;
+    const welcomeSent = memberRow && !memberRow.welcome_sent_at
+      ? await maybeSendFirstTimeWelcome(memberRow)
+      : false;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        member: formatMember(memberRow),
+        welcome_sent: welcomeSent,
+        message: 'اطلاعات کاربری شما با موفقیت ثبت شد.',
+      },
+    };
   }
 
   if (endpoint === '/me/switch-branch' && method === 'POST') {
@@ -607,11 +709,18 @@ export async function handleApiRequest(
         ? (body?.query ?? body?.q ?? '')
         : (searchParams.get('q') || searchParams.get('query') || '')
     ).trim();
+    const qLatin = toLatinDigits(q);
+    const qNorm = qLatin.startsWith('09') ? `+98${qLatin.slice(1)}` : qLatin;
     const rows = db.prepare(`
       SELECT * FROM members
-      WHERE first_name LIKE ? OR last_name LIKE ? OR mobile LIKE ? OR external_id LIKE ?
+      WHERE first_name LIKE ?
+         OR last_name LIKE ?
+         OR (first_name || ' ' || last_name) LIKE ?
+         OR mobile LIKE ?
+         OR mobile_normalized LIKE ?
+         OR external_id LIKE ?
       LIMIT 20
-    `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`) as any[];
+    `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${qLatin}%`, `%${qNorm}%`, `%${qLatin}%`) as any[];
 
     return {
       status: 200,
@@ -973,6 +1082,101 @@ export async function handleApiRequest(
   if (endpoint === '/staff/careers' && method === 'GET') {
     const applications = db.prepare('SELECT * FROM career_applications ORDER BY id DESC LIMIT 100').all();
     return { status: 200, body: { success: true, applications } };
+  }
+
+  // ── 9. Staff Bulk Member Import (PanelPayamak / CRM sync) ──
+  if (endpoint === '/staff/members/import' && method === 'POST') {
+    const items = Array.isArray(body?.members) ? body.members : null;
+    if (!items || items.length === 0) {
+      return { status: 400, body: { success: false, message: 'فهرست اعضا برای ورود خالی است.' } };
+    }
+    if (items.length > 1000) {
+      return { status: 400, body: { success: false, message: 'حداکثر ۱۰۰۰ رکورد در هر مرحله مجاز است.' } };
+    }
+
+    const branchRows = db.prepare('SELECT id, slug FROM branches').all() as Array<{ id: number; slug: string }>;
+    const branchIdBySlug = new Map(branchRows.map((b) => [b.slug, b.id]));
+
+    const selectByMobile = db.prepare('SELECT * FROM members WHERE mobile_normalized = ?');
+    const insertMember = db.prepare(`
+      INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, gender, date_of_birth, home_branch_id, is_verified)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+    `);
+    const updateMember = db.prepare(`
+      UPDATE members
+      SET first_name = ?, last_name = ?, date_of_birth = ?, gender = ?, home_branch_id = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `);
+
+    let inserted = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    db.exec('BEGIN');
+    try {
+      for (const item of items) {
+        const rawMobile = toLatinDigits(String(item?.mobile || '')).replace(/[\s\-()+.]/g, '');
+        const localMobile = rawMobile.startsWith('98') && rawMobile.length === 12
+          ? '0' + rawMobile.slice(2)
+          : rawMobile;
+        if (!isValidIranianMobile(localMobile)) {
+          skipped++;
+          continue;
+        }
+        const normalized = normalizePhone(localMobile);
+        const firstName = String(item?.first_name || '').trim();
+        const lastName = String(item?.last_name || '').trim();
+        const dob = sanitizeJalaliDob(item?.date_of_birth);
+        const gender = item?.gender === 'male' || item?.gender === 'female' ? item.gender : null;
+        const homeBranchId = item?.branch_slug ? (branchIdBySlug.get(String(item.branch_slug)) ?? null) : null;
+
+        const existing = selectByMobile.get(normalized) as any;
+        if (!existing) {
+          const extId = `PS-${localMobile.replace(/^0/, '')}`;
+          insertMember.run(extId, firstName, lastName, localMobile, normalized, gender, dob, homeBranchId);
+          inserted++;
+        } else {
+          // Only backfill empty/placeholder fields — never overwrite populated profile data or welcome_sent_at
+          const existingFirst = String(existing.first_name || '').trim();
+          const existingLast = String(existing.last_name || '').trim();
+          const isPlaceholder = existingFirst === 'کاربر' && existingLast === 'پروشات';
+          const nextFirst = (!existingFirst || isPlaceholder) && firstName ? firstName : existingFirst;
+          const nextLast = (!existingLast || isPlaceholder) && lastName ? lastName : existingLast;
+          const nextDob = !existing.date_of_birth && dob ? dob : existing.date_of_birth;
+          const nextGender = !existing.gender && gender ? gender : existing.gender;
+          const nextBranchId = !existing.home_branch_id && homeBranchId ? homeBranchId : existing.home_branch_id;
+
+          if (
+            nextFirst !== existingFirst ||
+            nextLast !== existingLast ||
+            nextDob !== existing.date_of_birth ||
+            nextGender !== existing.gender ||
+            nextBranchId !== existing.home_branch_id
+          ) {
+            updateMember.run(nextFirst, nextLast, nextDob, nextGender, nextBranchId, existing.id);
+            updated++;
+          } else {
+            skipped++;
+          }
+        }
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const totalRow = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };
+    return {
+      status: 200,
+      body: {
+        success: true,
+        inserted,
+        updated,
+        skipped,
+        total_members: totalRow.cnt,
+      },
+    };
   }
 
   return { status: 404, body: { success: false, message: `Endpoint not found: ${method} ${endpoint}` } };

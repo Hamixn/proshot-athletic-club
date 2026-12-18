@@ -101,8 +101,9 @@ console.log(`✅ 6. Standalone SQLite Database Schema: All ${SCHEMA_TABLES.lengt
 // 7. Test Live Standalone REST API Endpoints (Health, OTP, Rate-Limit, QR, Scan, Plans, Feedback, Leads)
 import { handleApiRequest } from '../server/app.ts';
 
-// Clean previous OTP test rows and reset member 101 to branch 1 so repeated local test runs stay deterministic
-db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989121111111', '+989170009988', '+989170001122')").run();
+// Clean previous OTP test rows and reset test member state so repeated local test runs stay deterministic
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989121111111', '+989170009988', '+989170001122', '+989170008877')").run();
+db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170009988', '+989170008877')").run();
 db.prepare("UPDATE memberships SET branch_id = 1 WHERE member_id = 101 AND is_current = 1").run();
 
 const healthRes = await handleApiRequest('GET', '/api/v1/health', new URLSearchParams(), {});
@@ -340,5 +341,76 @@ assert.strictEqual(patternReq.fields.type, 'pattern');
 assert.strictEqual(patternReq.fields.message, '1');
 assert.strictEqual(patternReq.fields.patterns, '{"code":"54321"}');
 console.log('✅ 11. PanelPayamak SMS Gateway Payload Builder: Verified');
+
+// 12. Verify First-Time Onboarding, Profile Completion, One-Time Welcome SMS Rule & Bulk Import
+assert.strictEqual(unknownVerify.body.member.needs_profile, true, 'New unknown user must have needs_profile=true');
+assert.strictEqual(unknownVerify.body.welcome_sent, false, 'New user must wait until profile completion before welcome SMS');
+
+const unknownAuth = `Bearer ${unknownVerify.body.token}`;
+const badDob1 = await handleApiRequest('POST', '/api/v1/me/profile', new URLSearchParams(), {
+  first_name: 'مریم',
+  last_name: 'احمدی',
+  date_of_birth: '1401/02/10',
+}, unknownAuth);
+assert.strictEqual(badDob1.status, 400, 'Future/bogus DOB 1401/02/10 must return 400');
+
+const badDob2 = await handleApiRequest('POST', '/api/v1/me/profile', new URLSearchParams(), {
+  first_name: 'مریم',
+  last_name: 'احمدی',
+  date_of_birth: '----/--/--',
+}, unknownAuth);
+assert.strictEqual(badDob2.status, 400, 'Placeholder DOB ----/--/-- must return 400');
+
+const completeProfile = await handleApiRequest('POST', '/api/v1/me/profile', new URLSearchParams(), {
+  first_name: 'مریم',
+  last_name: 'احمدی',
+  date_of_birth: '1374/06/20',
+}, unknownAuth);
+assert.strictEqual(completeProfile.status, 200, 'Valid profile completion must return 200');
+assert.strictEqual(completeProfile.body.member.needs_profile, false);
+assert.strictEqual(completeProfile.body.member.full_name, 'مریم احمدی');
+assert.strictEqual(completeProfile.body.member.date_of_birth, '1374/06/20');
+assert.strictEqual(completeProfile.body.welcome_sent, true, 'First-time profile completion must trigger welcome SMS once');
+
+// Re-login must NOT re-send welcome SMS
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized = '+989170009988'").run();
+await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), { phone: unknownPhone });
+const secondVerify = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), {
+  phone: unknownPhone,
+  code: '12345',
+});
+assert.strictEqual(secondVerify.status, 200);
+assert.strictEqual(secondVerify.body.member.needs_profile, false);
+assert.strictEqual(secondVerify.body.welcome_sent, false, 'Repeat login must NOT trigger duplicate welcome SMS');
+
+// Bulk import auth guards & idempotent merge
+const unauthImport = await handleApiRequest('POST', '/api/v1/staff/members/import', new URLSearchParams(), { members: [] });
+assert.strictEqual(unauthImport.status, 401, 'Unauthenticated /staff/members/import must return 401');
+
+const memberImport = await handleApiRequest('POST', '/api/v1/staff/members/import', new URLSearchParams(), { members: [] }, authHeader);
+assert.strictEqual(memberImport.status, 403, 'Member token must be forbidden from /staff/members/import');
+
+const import1 = await handleApiRequest('POST', '/api/v1/staff/members/import', new URLSearchParams(), {
+  members: [{ mobile: '989170008877', first_name: 'حسین', last_name: '', date_of_birth: '----/--/--', branch_slug: 'standard-men', gender: 'male' }],
+}, staffAuthHeader);
+assert.strictEqual(import1.status, 200);
+assert.strictEqual(import1.body.inserted, 1);
+
+const import2 = await handleApiRequest('POST', '/api/v1/staff/members/import', new URLSearchParams(), {
+  members: [{ mobile: '09170008877', first_name: 'حسین', last_name: 'کریمی', date_of_birth: '1368/03/12', branch_slug: 'premium', gender: 'male' }],
+}, staffAuthHeader);
+assert.strictEqual(import2.status, 200);
+assert.strictEqual(import2.body.updated, 1);
+
+const importedSearch = await handleApiRequest('POST', '/api/v1/checkin/search', new URLSearchParams(), {
+  query: 'حسین کریمی',
+}, staffAuthHeader);
+assert.strictEqual(importedSearch.status, 200);
+assert.ok(importedSearch.body.members.some((m) => m.mobile === '09170008877' && m.date_of_birth === '1368/03/12' && m.home_branch?.slug === 'standard-men'));
+
+// Cleanup temporary test members created by suite 12
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989170009988', '+989170008877')").run();
+db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170009988', '+989170008877')").run();
+console.log('✅ 12. First-Time Onboarding, One-Time Welcome SMS Rule & Bulk Import: Verified');
 
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

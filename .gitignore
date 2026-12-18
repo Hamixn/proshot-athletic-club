@@ -1,6 +1,7 @@
 node_modules/
 dist/
 data/*.sqlite*
+data/panelpayamak-exports/
 .DS_Store
 Thumbs.db
 *.log

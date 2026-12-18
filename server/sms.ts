@@ -139,3 +139,15 @@ export async function sendPatternSms(
     return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
   }
 }
+
+export async function sendWelcomeSms(
+  phone: string,
+  vars: { name: string; branch: string; date: string }
+): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_WELCOME_PATTERN_CODE || '117').trim();
+  return sendPatternSms(phone, patternCode, {
+    name: vars.name,
+    branch: vars.branch,
+    date: vars.date,
+  });
+}

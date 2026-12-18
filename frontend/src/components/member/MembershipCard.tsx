@@ -85,7 +85,7 @@ export const MembershipCard: React.FC<MembershipCardProps> = ({ member, membersh
         <div>
           <span className="text-[10px] text-[#8A857B] block">شعبه اختصاصی</span>
           <span className="text-[#EDE8DF] font-bold mt-0.5 block">
-            {membership?.branch?.name || 'تعیین نشده'}
+            {membership?.branch?.name || member?.home_branch?.name || 'تعیین نشده'}
           </span>
         </div>
 

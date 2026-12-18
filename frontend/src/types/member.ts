@@ -11,6 +11,14 @@ export interface Member {
   gender?: 'male' | 'female' | null;
   date_of_birth?: string | null;
   date_of_birth_jalali?: string | null;
+  home_branch_id?: number | null;
+  home_branch?: {
+    id: number;
+    name: string;
+    slug: string;
+  } | null;
+  welcome_sent_at?: string | null;
+  needs_profile?: boolean;
   profile_image_url?: string | null;
   is_verified: boolean;
   created_at?: string | null;

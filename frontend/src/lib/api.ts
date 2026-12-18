@@ -285,6 +285,28 @@ function handleMockRequest(endpoint: string, _method: string, _body?: any): any 
     return { success: true, member: mockState.member };
   }
 
+  if (endpoint === '/me/profile' && _method === 'POST') {
+    const firstName = String(_body?.first_name || '').trim();
+    const lastName = String(_body?.last_name || '').trim();
+    const dob = String(_body?.date_of_birth || '').trim();
+    mockState.member = {
+      ...mockState.member,
+      first_name: firstName,
+      last_name: lastName,
+      full_name: `${firstName} ${lastName}`.trim(),
+      date_of_birth: dob,
+      date_of_birth_jalali: dob,
+      needs_profile: false,
+      welcome_sent_at: new Date().toISOString(),
+    };
+    return {
+      success: true,
+      member: mockState.member,
+      welcome_sent: true,
+      message: 'اطلاعات کاربری شما با موفقیت ثبت شد.',
+    };
+  }
+
   if (endpoint.startsWith('/me/membership')) {
     return {
       success: true,

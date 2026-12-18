@@ -6,6 +6,7 @@ import { Member } from '../types/member';
 import { Header } from '../components/layout/Header';
 import { LoginForm } from '../components/auth/LoginForm';
 import { OtpForm } from '../components/auth/OtpForm';
+import { ProfileCompletionForm } from '../components/auth/ProfileCompletionForm';
 import { MembershipCard } from '../components/member/MembershipCard';
 import { QrCard } from '../components/member/QrCard';
 import { MembershipStatus } from '../components/member/MembershipStatus';
@@ -26,17 +27,29 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
   const [currentPhone, setCurrentPhone] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [member, setMember] = useState<Member | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [portalTab, setPortalTab] = useState<'pass' | 'plans' | 'feedback'>('pass');
 
   useEffect(() => {
     if (isLoggedIn) {
+      let active = true;
+      setProfileLoading(true);
       api.get('/me')
         .then((res) => {
-          if (res.member) setMember(res.member);
+          if (active && res.member) setMember(res.member);
         })
         .catch((err) => {
           console.error('Failed to load member profile:', err);
+        })
+        .finally(() => {
+          if (active) setProfileLoading(false);
         });
+      return () => {
+        active = false;
+      };
+    } else {
+      setMember(null);
+      setProfileLoading(false);
     }
   }, [isLoggedIn]);
 
@@ -63,6 +76,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
 
   const activeBranchSlug =
     membership?.branch?.slug ||
+    member?.home_branch?.slug ||
     (typeof window !== 'undefined' ? localStorage.getItem('ps_mock_branch_slug') : null) ||
     'premium';
   const isPremium = isPremiumBranch(activeBranchSlug, membership?.branch?.name);
@@ -143,12 +157,32 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
             </div>
           </div>
         </div>
-      ) : membershipLoading ? (
+      ) : membershipLoading || (profileLoading && !member) ? (
         <div className="py-20 sm:py-28 text-center">
           <Spinner size="lg" />
           <p className="text-xs text-[#8A857B] mt-4">
             در حال بازخوانی پرونده عضویت...
           </p>
+        </div>
+      ) : member?.needs_profile ? (
+        <div className="max-w-md mx-auto sm:mt-8 sm:border sm:border-[#EDE8DF]/12 sm:bg-[#0D0D10] sm:rounded-[2px] overflow-hidden">
+          <div className="px-4 sm:px-6 pt-6 sm:pt-8 pb-5 border-b border-[#EDE8DF]/10">
+            <div className="mb-4">
+              <BrandLogo variant="main" size="md" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-black text-[#EDE8DF] leading-tight">
+              تکمیل مشخصات کاربری
+            </h1>
+            <p className="text-xs text-[#8A857B] mt-1.5 leading-relaxed">
+              برای فعال‌سازی کامل حساب و دریافت پیامک خوش‌آمدگویی، نام و تاریخ تولد خود را وارد کنید.
+            </p>
+          </div>
+          <div className="px-4 sm:px-6 py-6 sm:py-7">
+            <ProfileCompletionForm
+              member={member}
+              onComplete={(updated) => setMember(updated)}
+            />
+          </div>
         </div>
       ) : (
         <main className="max-w-md mx-auto px-4 sm:px-5 py-4 sm:py-6 space-y-5 sm:space-y-7">

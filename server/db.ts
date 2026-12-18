@@ -265,6 +265,15 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_careers_created ON career_applications(created_at);
   `);
 
+  // Idempotent column migrations for existing databases
+  const memberCols = (db.prepare('PRAGMA table_info(members)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!memberCols.includes('home_branch_id')) {
+    db.exec('ALTER TABLE members ADD COLUMN home_branch_id INTEGER DEFAULT NULL;');
+  }
+  if (!memberCols.includes('welcome_sent_at')) {
+    db.exec('ALTER TABLE members ADD COLUMN welcome_sent_at TEXT DEFAULT NULL;');
+  }
+
   seedInitialData();
 }
 
@@ -328,8 +337,8 @@ function seedInitialData(): void {
   const memberCount = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };
   if (memberCount.cnt === 0) {
     db.prepare(`
-      INSERT INTO members (id, external_id, first_name, last_name, mobile, mobile_normalized, national_code, gender, is_verified)
-      VALUES (101, 'GYM-8891', 'علیرضا', 'محمدی', '09121111111', '+989121111111', '0012345678', 'male', 1)
+      INSERT INTO members (id, external_id, first_name, last_name, mobile, mobile_normalized, national_code, gender, date_of_birth, home_branch_id, welcome_sent_at, is_verified)
+      VALUES (101, 'GYM-8891', 'علیرضا', 'محمدی', '09121111111', '+989121111111', '0012345678', 'male', '1372/04/15', 1, datetime('now'), 1)
     `).run();
 
     db.prepare(`
@@ -383,6 +392,15 @@ function seedInitialData(): void {
         'سلام و درود جناب محمدی عزیز. رضایت اعضای گرانقدر اولویت اول باشگاه پروشات است. به زودی لاین تخصصی دیگری نیز افزوده خواهد شد.',
         1, '2026-11-02 12:00:00', '2026-11-01 16:00:00'
       )
+    `).run();
+  } else {
+    // Keep seeded demo member 101 complete on existing databases so local tests stay deterministic
+    db.prepare(`
+      UPDATE members
+      SET date_of_birth = COALESCE(NULLIF(date_of_birth, ''), '1372/04/15'),
+          home_branch_id = COALESCE(home_branch_id, 1),
+          welcome_sent_at = COALESCE(welcome_sent_at, datetime('now'))
+      WHERE id = 101 AND mobile_normalized = '+989121111111'
     `).run();
   }
 }
