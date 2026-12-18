@@ -1,4 +1,5 @@
-import { Member, Membership, MemberPlan, FeedbackItem } from '../types/member';
+import { Member, Membership, MemberPlan, FeedbackItem, MembershipRegistration } from '../types/member';
+import { MEMBERSHIP_PLANS, BRANCH_PAYMENT_ACCOUNTS, getPlanById } from '../data/plans';
 import { Branch } from '../types/branch';
 import { isValidIranianMobile, normalizePhone } from './phone';
 import { toLatinDigits } from './jalali';
@@ -48,6 +49,7 @@ const mockState: {
   attendances: any[];
   plans: MemberPlan[];
   feedback: FeedbackItem[];
+  registrations: Array<MembershipRegistration & { receipt_data_url?: string }>;
 } = {
   isLoggedIn: false,
   member: {
@@ -218,6 +220,7 @@ const mockState: {
       member_mobile: '09121111111',
     },
   ],
+  registrations: [],
 };
 
 function handleMockRequest(endpoint: string, _method: string, _body?: any): any {
@@ -516,6 +519,79 @@ function handleMockRequest(endpoint: string, _method: string, _body?: any): any 
       application_id: Date.now(),
       message: 'درخواست همکاری شما با موفقیت ثبت شد. مدیریت منابع انسانی پروشات پس از بررسی رزومه با شما تماس خواهد گرفت.',
     };
+  }
+
+  if (endpoint === '/me/plans-catalog' && _method === 'GET') {
+    return {
+      success: true,
+      plans: MEMBERSHIP_PLANS,
+      payment_accounts: BRANCH_PAYMENT_ACCOUNTS,
+    };
+  }
+
+  if (endpoint === '/me/registrations') {
+    if (_method === 'POST') {
+      const plan = getPlanById(String(_body?.plan_id || ''));
+      const branch = mockState.branches.find((b) => b.slug === String(_body?.branch_slug || '')) || mockState.branches[0];
+      if (!plan) throw new ApiError('طرح انتخاب‌شده معتبر نیست.', 400);
+      if (!_body?.receipt_image) throw new ApiError('لطفاً تصویر رسید را آپلود کنید.', 400);
+      const reg: MembershipRegistration & { receipt_data_url?: string } = {
+        id: Date.now(),
+        member_id: mockState.member.id,
+        branch_id: branch.id,
+        branch_slug: branch.slug,
+        branch_name: branch.name,
+        plan_id: plan.id,
+        plan_title: plan.title,
+        duration_days: plan.durationDays,
+        amount_toman: _body?.amount_toman ? Number(_body.amount_toman) : plan.priceToman,
+        amount_toman_persian: _body?.amount_toman ? Number(_body.amount_toman).toLocaleString('fa-IR') : null,
+        reference_code: _body?.reference_code || null,
+        notes: _body?.notes || null,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+        created_at_jalali: '۱۴۰۵/۰۹/۲۷',
+        has_receipt: true,
+        member_name: mockState.member.full_name,
+        member_mobile: mockState.member.mobile,
+        receipt_data_url: _body.receipt_image,
+      };
+      mockState.registrations.unshift(reg);
+      return {
+        success: true,
+        registration: reg,
+        message: 'رسید شما با موفقیت ثبت شد. پس از تأیید پذیرش شعبه، اشتراک شما فعال خواهد شد.',
+      };
+    }
+    return { success: true, registrations: mockState.registrations };
+  }
+
+  if (endpoint.startsWith('/staff/registrations')) {
+    const reviewMatch = endpoint.match(/\/staff\/registrations\/(\d+)\/review/);
+    if (reviewMatch && _method === 'POST') {
+      const id = Number(reviewMatch[1]);
+      const target = mockState.registrations.find((r) => r.id === id);
+      if (!target) throw new ApiError('درخواست یافت نشد.', 404);
+      target.status = _body?.action === 'approve' ? 'approved' : 'rejected';
+      target.staff_note = _body?.staff_note || null;
+      return { success: true, registration: target, message: 'بررسی درخواست ثبت شد.' };
+    }
+    const rcptMatch = endpoint.match(/\/(?:me|staff)\/registrations\/(\d+)\/receipt/);
+    if (rcptMatch) {
+      const target = mockState.registrations.find((r) => r.id === Number(rcptMatch[1]));
+      return { success: true, mime_type: 'image/jpeg', data_url: target?.receipt_data_url || '' };
+    }
+    return {
+      success: true,
+      registrations: mockState.registrations,
+      pending_count: mockState.registrations.filter((r) => r.status === 'pending').length,
+    };
+  }
+
+  const meRcptMatch = endpoint.match(/\/me\/registrations\/(\d+)\/receipt/);
+  if (meRcptMatch) {
+    const target = mockState.registrations.find((r) => r.id === Number(meRcptMatch[1]));
+    return { success: true, mime_type: 'image/jpeg', data_url: target?.receipt_data_url || '' };
   }
 
   return { success: true };

@@ -12,6 +12,10 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 export const DB_PATH = path.join(DATA_DIR, 'proshot.sqlite');
+export const RECEIPTS_DIR = path.join(DATA_DIR, 'receipts');
+if (!fs.existsSync(RECEIPTS_DIR)) {
+  fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
+}
 export const db = new DatabaseSync(DB_PATH);
 
 // Enable WAL mode and foreign keys
@@ -35,6 +39,7 @@ export const SCHEMA_TABLES = [
   'feedback',
   'consultation_leads',
   'career_applications',
+  'membership_registrations',
 ] as const;
 
 export function initDatabase(): void {
@@ -254,6 +259,28 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- 17. Online Membership Registrations & Card-to-Card Receipts
+    CREATE TABLE IF NOT EXISTS membership_registrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      branch_slug TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      plan_title TEXT NOT NULL,
+      duration_days INTEGER NOT NULL,
+      amount_toman INTEGER DEFAULT NULL,
+      reference_code TEXT DEFAULT NULL,
+      receipt_filename TEXT NOT NULL,
+      receipt_mime TEXT NOT NULL,
+      notes TEXT DEFAULT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      staff_note TEXT DEFAULT NULL,
+      reviewed_by INTEGER DEFAULT NULL,
+      reviewed_at TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     -- Essential Performance Indexes
     CREATE INDEX IF NOT EXISTS idx_members_mobile ON members(mobile_normalized);
     CREATE INDEX IF NOT EXISTS idx_memberships_member ON memberships(member_id, is_current);
@@ -263,6 +290,8 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_otp_mobile ON otp_codes(mobile_normalized);
     CREATE INDEX IF NOT EXISTS idx_leads_created ON consultation_leads(created_at);
     CREATE INDEX IF NOT EXISTS idx_careers_created ON career_applications(created_at);
+    CREATE INDEX IF NOT EXISTS idx_reg_member_created ON membership_registrations(member_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_reg_status_created ON membership_registrations(status, created_at);
   `);
 
   // Idempotent column migrations for existing databases

@@ -18,7 +18,11 @@ import { BranchReceptionModal } from '../components/landing/BranchReceptionModal
 import { CareersSection } from '../components/landing/CareersSection';
 
 export interface LandingPageProps {
-  onNavigate: (view: 'landing' | 'member' | 'staff', branchSlug?: string) => void;
+  onNavigate: (
+    view: 'landing' | 'member' | 'staff',
+    branchSlug?: string,
+    memberTab?: 'pass' | 'register' | 'plans' | 'feedback'
+  ) => void;
   activeBranchSlug?: string;
 }
 
@@ -207,9 +211,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    setIsReceptionOpen(true);
+                    onNavigate('member', selectedBranch.slug, 'register');
                   }}
                   className="w-full min-h-[46px] py-3 bg-[#C9A96A] text-[#070708] text-xs font-extrabold flex items-center justify-center gap-2 rounded-[2px]"
+                >
+                  <ArrowUpLeft className="w-4 h-4" />
+                  <span>ثبت‌نام آنلاین و مشاهده تعرفه‌ها</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setIsReceptionOpen(true);
+                  }}
+                  className="w-full min-h-[44px] py-2.5 border border-[#C9A96A]/55 text-[#C9A96A] text-xs font-bold flex items-center justify-center gap-2 rounded-[2px]"
                 >
                   <Phone className="w-4 h-4" />
                   <span>تماس با پذیرش شعب و استعلام شهریه</span>
@@ -702,10 +717,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     variant="primary"
                     size="md"
                     className="w-full min-h-[48px] h-auto text-xs sm:text-sm py-3 whitespace-nowrap"
-                    onClick={() => onNavigate('member', selectedBranch.slug)}
+                    onClick={() => onNavigate('member', selectedBranch.slug, 'register')}
                     icon={<ArrowUpLeft className="w-4 h-4" />}
                   >
-                    ورود به پورتال شعبه
+                    ثبت‌نام آنلاین شعبه
                   </Button>
                 </div>
               </div>
@@ -919,10 +934,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       variant="primary"
                       size="lg"
                       className="w-full sm:w-auto"
-                      onClick={() => onNavigate('member', selectedBranch.slug)}
+                      onClick={() => onNavigate('member', selectedBranch.slug, 'register')}
                       icon={<ArrowUpLeft className="w-4 h-4" />}
                     >
-                      ورود به پورتال اعضا
+                      ثبت‌نام آنلاین و مشاهده تعرفه‌ها
+                    </Button>
+                  </Magnetic>
+                  <Magnetic className="w-full sm:w-auto">
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="w-full sm:w-auto"
+                      onClick={() => onNavigate('member', selectedBranch.slug, 'pass')}
+                    >
+                      ورود به کارت تردد اعضا
                     </Button>
                   </Magnetic>
                 </div>

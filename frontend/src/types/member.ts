@@ -85,3 +85,28 @@ export interface FeedbackItem {
   member_mobile?: string;
 }
 
+export interface MembershipRegistration {
+  id: number;
+  member_id: number;
+  branch_id: number;
+  branch_slug: string;
+  branch_name: string;
+  plan_id: string;
+  plan_title: string;
+  duration_days: number;
+  amount_toman: number | null;
+  amount_toman_persian?: string | null;
+  reference_code?: string | null;
+  notes?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  staff_note?: string | null;
+  reviewed_at?: string | null;
+  reviewed_at_jalali?: string | null;
+  created_at?: string | null;
+  created_at_jalali?: string | null;
+  has_receipt: boolean;
+  member_name?: string;
+  member_mobile?: string;
+  member_dob_jalali?: string | null;
+}
+

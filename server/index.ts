@@ -79,7 +79,7 @@ const server = http.createServer(async (req, res) => {
     let bodyTooLarge = false;
     for await (const chunk of req) {
       rawBody += chunk;
-      if (rawBody.length > 1_048_576) {
+      if (rawBody.length > 4_194_304) {
         bodyTooLarge = true;
         break;
       }
@@ -87,7 +87,7 @@ const server = http.createServer(async (req, res) => {
 
     if (bodyTooLarge) {
       res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ success: false, message: 'حجم داده بیش از ۱ مگابایت است.' }));
+      res.end(JSON.stringify({ success: false, message: 'حجم فایل ارسالی بیش از ۴ مگابایت است.' }));
       return;
     }
     let parsedBody: any = {};

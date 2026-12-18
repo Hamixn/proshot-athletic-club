@@ -413,4 +413,131 @@ db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989170009988', '
 db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170009988', '+989170008877')").run();
 console.log('✅ 12. First-Time Onboarding, One-Time Welcome SMS Rule & Bulk Import: Verified');
 
+// 13. Verify Online Registration, Card-to-Card Receipt Upload & Staff Approval Flow
+import { RECEIPTS_DIR } from '../server/db.ts';
+import path from 'path';
+
+// 1x1 PNG (>64 bytes) with valid PNG magic bytes
+const validPngDataUrl =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+// Auth guards
+const unauthCat = await handleApiRequest('GET', '/api/v1/me/plans-catalog', new URLSearchParams(), {});
+assert.strictEqual(unauthCat.status, 401, 'Unauthenticated /me/plans-catalog must return 401');
+const unauthRegs = await handleApiRequest('GET', '/api/v1/me/registrations', new URLSearchParams(), {});
+assert.strictEqual(unauthRegs.status, 401, 'Unauthenticated /me/registrations must return 401');
+const unauthStaffRegs = await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {});
+assert.strictEqual(unauthStaffRegs.status, 401, 'Unauthenticated /staff/registrations must return 401');
+const memberStaffRegs = await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {}, authHeader);
+assert.strictEqual(memberStaffRegs.status, 403, 'Member token must be forbidden from /staff/registrations');
+
+// Create two distinct test members for isolation test
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989170007766', '+989170007755')").run();
+db.prepare("DELETE FROM memberships WHERE member_id IN (SELECT id FROM members WHERE mobile_normalized IN ('+989170007766', '+989170007755'))").run();
+db.prepare("DELETE FROM membership_registrations WHERE member_id IN (SELECT id FROM members WHERE mobile_normalized IN ('+989170007766', '+989170007755'))").run();
+db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170007766', '+989170007755')").run();
+
+await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), { phone: '09170007766' });
+const regUserVerify = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), { phone: '09170007766', code: '12345' });
+const regUserAuth = `Bearer ${regUserVerify.body.token}`;
+const regUserId = regUserVerify.body.member.id;
+
+await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), { phone: '09170007755' });
+const otherUserVerify = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), { phone: '09170007755', code: '12345' });
+const otherUserAuth = `Bearer ${otherUserVerify.body.token}`;
+
+// Plans catalog check
+const catRes = await handleApiRequest('GET', '/api/v1/me/plans-catalog', new URLSearchParams(), {}, regUserAuth);
+assert.strictEqual(catRes.status, 200);
+assert.strictEqual(catRes.body.plans.length, 20, 'Expected 20 plans (4 per branch across 5 branches)');
+assert.strictEqual(catRes.body.payment_accounts.length, 5, 'Expected 5 branch payment accounts');
+
+// Reject bogus receipt image
+const badReceiptRes = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
+  branch_slug: 'premium',
+  plan_id: 'premium-3m',
+  receipt_image: 'data:image/png;base64,not-really-a-png',
+}, regUserAuth);
+assert.strictEqual(badReceiptRes.status, 400, 'Invalid receipt image must return 400');
+
+// Valid registration submission #1 (to approve)
+const submit1 = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
+  branch_slug: 'plus-men',
+  plan_id: 'plus-men-3m',
+  amount_toman: '4500000',
+  reference_code: 'REF-12345',
+  notes: 'شروع از شنبه',
+  receipt_image: validPngDataUrl,
+}, regUserAuth);
+assert.strictEqual(submit1.status, 200, 'Valid registration submission must return 200');
+const regId1 = submit1.body.registration.id;
+assert.strictEqual(submit1.body.registration.status, 'pending');
+
+const rcptRow1 = db.prepare('SELECT receipt_filename FROM membership_registrations WHERE id = ?').get(regId1);
+assert.ok(rcptRow1?.receipt_filename && fs.existsSync(path.join(RECEIPTS_DIR, rcptRow1.receipt_filename)), 'Receipt file must exist on disk');
+
+// Receipt access control (owner=200, other member=404, staff=200)
+const ownerRcpt = await handleApiRequest('GET', `/api/v1/me/registrations/${regId1}/receipt`, new URLSearchParams(), {}, regUserAuth);
+assert.strictEqual(ownerRcpt.status, 200);
+assert.ok(ownerRcpt.body.data_url.startsWith('data:image/png;base64,'));
+
+const otherRcpt = await handleApiRequest('GET', `/api/v1/me/registrations/${regId1}/receipt`, new URLSearchParams(), {}, otherUserAuth);
+assert.strictEqual(otherRcpt.status, 404, 'Other member must NOT access someone else receipt');
+
+const staffRcpt = await handleApiRequest('GET', `/api/v1/staff/registrations/${regId1}/receipt`, new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(staffRcpt.status, 200);
+
+// Member forbidden from approving own registration
+const memberApprove = await handleApiRequest('POST', `/api/v1/staff/registrations/${regId1}/review`, new URLSearchParams(), { action: 'approve' }, regUserAuth);
+assert.strictEqual(memberApprove.status, 403);
+
+// Staff lists pending & approves #1
+const staffList = await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams('status=pending'), {}, staffAuthHeader);
+assert.strictEqual(staffList.status, 200);
+assert.ok(staffList.body.registrations.some((r) => r.id === regId1));
+
+const approveRes = await handleApiRequest('POST', `/api/v1/staff/registrations/${regId1}/review`, new URLSearchParams(), { action: 'approve' }, staffAuthHeader);
+assert.strictEqual(approveRes.status, 200);
+assert.strictEqual(approveRes.body.registration.status, 'approved');
+assert.strictEqual(approveRes.body.membership.is_active, true);
+
+// Double-review rejected with 409
+const doubleReview = await handleApiRequest('POST', `/api/v1/staff/registrations/${regId1}/review`, new URLSearchParams(), { action: 'approve' }, staffAuthHeader);
+assert.strictEqual(doubleReview.status, 409);
+
+// Verify member now has active membership matching approved branch
+const activeMemCheck = await handleApiRequest('GET', '/api/v1/me/membership', new URLSearchParams(), {}, regUserAuth);
+assert.strictEqual(activeMemCheck.body.has_active, true);
+assert.strictEqual(activeMemCheck.body.membership.branch.slug, 'plus-men');
+
+// Valid submission #2 (to reject with staff note)
+const submit2 = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
+  branch_slug: 'premium',
+  plan_id: 'premium-1m',
+  receipt_image: validPngDataUrl,
+}, regUserAuth);
+const regId2 = submit2.body.registration.id;
+const rcptRow2 = db.prepare('SELECT receipt_filename FROM membership_registrations WHERE id = ?').get(regId2);
+
+const rejectRes = await handleApiRequest('POST', `/api/v1/staff/registrations/${regId2}/review`, new URLSearchParams(), {
+  action: 'reject',
+  staff_note: 'تصویر رسید واضح نیست',
+}, staffAuthHeader);
+assert.strictEqual(rejectRes.status, 200);
+assert.strictEqual(rejectRes.body.registration.status, 'rejected');
+assert.strictEqual(rejectRes.body.registration.staff_note, 'تصویر رسید واضح نیست');
+
+// Cleanup test files & rows
+for (const fn of [rcptRow1?.receipt_filename, rcptRow2?.receipt_filename]) {
+  if (fn) {
+    const p = path.join(RECEIPTS_DIR, fn);
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  }
+}
+db.prepare('DELETE FROM memberships WHERE member_id = ?').run(regUserId);
+db.prepare('DELETE FROM membership_registrations WHERE member_id = ?').run(regUserId);
+db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989170007766', '+989170007755')").run();
+db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170007766', '+989170007755')").run();
+console.log('✅ 13. Online Registration, Receipt Upload Security & Staff Approval Flow: Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

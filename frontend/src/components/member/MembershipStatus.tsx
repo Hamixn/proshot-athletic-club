@@ -5,19 +5,34 @@ import { Badge } from '../ui/Badge';
 
 interface MembershipStatusProps {
   membership: Membership | null;
+  onRegisterClick?: () => void;
 }
 
-export const MembershipStatus: React.FC<MembershipStatusProps> = ({ membership }) => {
+export const MembershipStatus: React.FC<MembershipStatusProps> = ({
+  membership,
+  onRegisterClick,
+}) => {
   if (!membership) {
     return (
-      <Card className="p-6">
-        <span className="eyebrow-latin block mb-1.5">MEMBERSHIP LEDGER</span>
-        <h4 className="font-black text-[#EDE8DF] text-base mb-1">
-          اشتراک فعالی ثبت نشده است
-        </h4>
-        <p className="text-xs text-[#8A857B] leading-relaxed">
-          جهت تمدید عضویت یا فعال‌سازی دوره جدید، به پذیرش شعبه مراجعه فرمایید.
-        </p>
+      <Card className="p-6 space-y-4">
+        <div>
+          <span className="eyebrow-latin block mb-1.5">MEMBERSHIP LEDGER</span>
+          <h4 className="font-black text-[#EDE8DF] text-base mb-1">
+            اشتراک فعالی ثبت نشده است
+          </h4>
+          <p className="text-xs text-[#8A857B] leading-relaxed">
+            برای مشاهده تعرفه‌ها و ثبت‌نام آنلاین با کارت‌به‌کارت، از دکمه زیر وارد بخش ثبت‌نام شوید.
+          </p>
+        </div>
+        {onRegisterClick && (
+          <button
+            type="button"
+            onClick={onRegisterClick}
+            className="w-full min-h-[46px] px-4 rounded-[2px] bg-[#C9A96A] hover:bg-[#DFC690] text-[#070708] text-xs font-extrabold transition-colors cursor-pointer"
+          >
+            ثبت‌نام آنلاین و مشاهده تعرفه شعب
+          </button>
+        )}
       </Card>
     );
   }
@@ -79,6 +94,16 @@ export const MembershipStatus: React.FC<MembershipStatusProps> = ({ membership }
           </span>
         </div>
       </div>
+
+      {!membership.is_active && onRegisterClick && (
+        <button
+          type="button"
+          onClick={onRegisterClick}
+          className="w-full min-h-[46px] px-4 rounded-[2px] bg-[#C9A96A] hover:bg-[#DFC690] text-[#070708] text-xs font-extrabold transition-colors cursor-pointer"
+        >
+          تمدید آنلاین اشتراک و مشاهده تعرفه‌ها
+        </button>
+      )}
     </Card>
   );
 };

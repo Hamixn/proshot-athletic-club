@@ -13,22 +13,29 @@ import { MembershipStatus } from '../components/member/MembershipStatus';
 import { AttendanceHistory } from '../components/member/AttendanceHistory';
 import { MemberPlans } from '../components/member/MemberPlans';
 import { MemberFeedback } from '../components/member/MemberFeedback';
+import { MemberRegistration } from '../components/member/MemberRegistration';
 import { BrandLogo, isPremiumBranch, resolveAssetPath } from '../components/ui/BrandLogo';
 import { Spinner } from '../components/ui/Spinner';
 
 interface MemberPortalProps {
   onBackToSite?: () => void;
+  initialTab?: 'pass' | 'register' | 'plans' | 'feedback';
+  initialBranchSlug?: string;
 }
 
-export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
+export const MemberPortal: React.FC<MemberPortalProps> = ({
+  onBackToSite,
+  initialTab = 'pass',
+  initialBranchSlug,
+}) => {
   const { isLoggedIn, requestOtp, verifyOtp, logout, loading: authLoading, error: authError } = useAuth();
-  const { membership, hasActive, loading: membershipLoading } = useMembership(isLoggedIn);
+  const { membership, hasActive, loading: membershipLoading, refresh: refreshMembership } = useMembership(isLoggedIn);
 
   const [currentPhone, setCurrentPhone] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [member, setMember] = useState<Member | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [portalTab, setPortalTab] = useState<'pass' | 'plans' | 'feedback'>('pass');
+  const [portalTab, setPortalTab] = useState<'pass' | 'register' | 'plans' | 'feedback'>(initialTab);
 
   useEffect(() => {
     if (isLoggedIn) {
@@ -113,7 +120,11 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
                 <BrandLogo variant="main" size="lg" />
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-[#EDE8DF] leading-tight">
-                {step === 'phone' ? 'ورود به پنل اعضای پروشات' : 'کد تأیید را وارد کنید'}
+                {step === 'phone'
+                  ? initialTab === 'register'
+                    ? 'ورود برای ثبت‌نام آنلاین و مشاهده تعرفه‌ها'
+                    : 'ورود به پنل اعضای پروشات'
+                  : 'کد تأیید را وارد کنید'}
               </h1>
               <p className="text-[11px] sm:text-xs text-[#8A857B] mt-1 sm:mt-1.5 leading-relaxed">
                 {step === 'phone'
@@ -188,10 +199,11 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
         <main className="max-w-md mx-auto px-4 sm:px-5 py-4 sm:py-6 space-y-5 sm:space-y-7">
           <nav
             aria-label="بخش‌های پورتال اعضا"
-            className="grid grid-cols-3 border-b border-[#EDE8DF]/12"
+            className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#EDE8DF]/12"
           >
             {[
               { id: 'pass', label: 'کارت تردد' },
+              { id: 'register', label: 'ثبت‌نام و اشتراک' },
               { id: 'plans', label: 'برنامه تمرین و رژیم' },
               { id: 'feedback', label: 'ارتباط با مدیریت' },
             ].map((tab) => {
@@ -199,12 +211,15 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setPortalTab(tab.id as any)}
-                  className={`py-2.5 sm:py-3.5 text-center transition-colors relative cursor-pointer ${
+                  onClick={() => {
+                    setPortalTab(tab.id as any);
+                    if (tab.id === 'pass') refreshMembership();
+                  }}
+                  className={`min-h-[44px] py-2.5 sm:py-3.5 px-1 text-center transition-colors relative cursor-pointer ${
                     active ? 'text-[#EDE8DF]' : 'text-[#8A857B] hover:text-[#EDE8DF]'
                   }`}
                 >
-                  <span className="text-[11px] sm:text-xs font-extrabold">{tab.label}</span>
+                  <span className="text-[11px] sm:text-xs font-extrabold whitespace-nowrap">{tab.label}</span>
                   {active && (
                     <span className="absolute bottom-0 right-0 left-0 h-[2px] bg-[#C9A96A]" />
                   )}
@@ -217,9 +232,19 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({ onBackToSite }) => {
             <div className="space-y-6 animate-editorial">
               <MembershipCard member={member} membership={membership} />
               <QrCard isActive={hasActive} />
-              <MembershipStatus membership={membership} />
+              <MembershipStatus
+                membership={membership}
+                onRegisterClick={() => setPortalTab('register')}
+              />
               <AttendanceHistory />
             </div>
+          )}
+
+          {portalTab === 'register' && (
+            <MemberRegistration
+              member={member}
+              initialBranchSlug={initialBranchSlug || activeBranchSlug}
+            />
           )}
 
           {portalTab === 'plans' && <MemberPlans />}

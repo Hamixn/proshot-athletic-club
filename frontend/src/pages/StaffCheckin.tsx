@@ -8,12 +8,13 @@ import { CheckinResult } from '../components/staff/CheckinResult';
 import { OverrideForm } from '../components/staff/OverrideForm';
 import { StaffPlanManager } from '../components/staff/StaffPlanManager';
 import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
+import { StaffRegistrationsManager } from '../components/staff/StaffRegistrationsManager';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { isPremiumBranch } from '../components/ui/BrandLogo';
-import { toJalaliPersian } from '../lib/jalali';
+import { toJalaliPersian, toPersianDigits } from '../lib/jalali';
 import { ChevronDown, Phone } from 'lucide-react';
 
 interface StaffCheckinProps {
@@ -27,7 +28,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [pendingRegsCount, setPendingRegsCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any | null>(null);
@@ -42,6 +44,11 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
       api.setStaffToken(null);
       setStaffAuthed(false);
     });
+    api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
+      .then((res) => {
+        if (typeof res?.pending_count === 'number') setPendingRegsCount(res.pending_count);
+      })
+      .catch(() => {});
   }, [staffAuthed]);
 
   useEffect(() => {
@@ -303,12 +310,13 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
           <div className="space-y-6">
             <nav
               aria-label="بخش‌های پنل پذیرش"
-              className="grid grid-cols-3 sm:grid-cols-6 border-b border-[#EDE8DF]/12"
+              className="grid grid-cols-3 sm:grid-cols-7 border-b border-[#EDE8DF]/12"
             >
               {[
                 { id: 'scanner', label: 'اسکن بارکد' },
                 { id: 'lookup', label: 'جستجوی عضو' },
                 { id: 'today', label: 'حاضرین امروز' },
+                { id: 'registrations', label: 'ثبت‌نام‌ها', badge: pendingRegsCount },
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
@@ -318,11 +326,16 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id as any)}
-                    className={`py-3.5 px-2 text-center transition-colors relative cursor-pointer ${
+                    className={`min-h-[44px] py-3.5 px-1.5 text-center transition-colors relative cursor-pointer inline-flex items-center justify-center gap-1 ${
                       active ? 'text-[#EDE8DF]' : 'text-[#8A857B] hover:text-[#EDE8DF]'
                     }`}
                   >
-                    <span className="text-xs font-extrabold">{tab.label}</span>
+                    <span className="text-[11px] sm:text-xs font-extrabold whitespace-nowrap">{tab.label}</span>
+                    {tab.badge && tab.badge > 0 ? (
+                      <span className="px-1.5 py-0.5 text-[10px] font-black rounded-[2px] bg-[#C9A96A] text-[#070708] leading-none">
+                        {toPersianDigits(tab.badge)}
+                      </span>
+                    ) : null}
                     {active && (
                       <span className="absolute bottom-0 right-0 left-0 h-[2px] bg-[#C9A96A]" />
                     )}
@@ -378,6 +391,13 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                     )}
                   </CardContent>
                 </Card>
+              )}
+
+              {activeTab === 'registrations' && (
+                <StaffRegistrationsManager
+                  branchId={selectedBranchId || 1}
+                  onPendingCountChange={setPendingRegsCount}
+                />
               )}
 
               {activeTab === 'plans' && (

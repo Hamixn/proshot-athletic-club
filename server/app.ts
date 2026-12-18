@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
-import { db, initDatabase } from './db.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { db, initDatabase, RECEIPTS_DIR } from './db.ts';
 import { normalizePhone, isValidIranianMobile } from '../frontend/src/lib/phone.ts';
 import { toJalali, toPersianDigits, toLatinDigits } from '../frontend/src/lib/jalali.ts';
+import {
+  MEMBERSHIP_PLANS,
+  BRANCH_PAYMENT_ACCOUNTS,
+  getPlanById,
+} from '../frontend/src/data/plans.ts';
 import { getPanelPayamakConfig, sendOtpSms, sendWelcomeSms } from './sms.ts';
 
 initDatabase();
@@ -162,6 +169,87 @@ function formatMembership(row: any) {
     days_remaining_persian: toPersianDigits(diffDays),
     branch: branch || null,
   };
+}
+
+function saveReceiptDataUrl(dataUrl: string): { filename: string; mime: string } | null {
+  const m = String(dataUrl || '').match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return null;
+  const rawMime = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
+  const buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (buffer.length < 64 || buffer.length > 2_621_440) return null;
+
+  // Verify magic bytes match declared image format
+  const isJpeg = rawMime === 'image/jpeg' && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng =
+    rawMime === 'image/png' &&
+    buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  const isWebp =
+    rawMime === 'image/webp' &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (!isJpeg && !isPng && !isWebp) return null;
+
+  const ext = rawMime === 'image/png' ? 'png' : rawMime === 'image/webp' ? 'webp' : 'jpg';
+  const filename = `rcpt_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
+  const fullPath = path.resolve(RECEIPTS_DIR, filename);
+  if (!fullPath.startsWith(RECEIPTS_DIR + path.sep)) return null;
+  fs.writeFileSync(fullPath, buffer);
+  return { filename, mime: rawMime };
+}
+
+function readReceiptAsDataUrl(filename: string, mime: string): string | null {
+  const safeName = path.basename(String(filename || ''));
+  if (!safeName) return null;
+  const fullPath = path.resolve(RECEIPTS_DIR, safeName);
+  if (!fullPath.startsWith(RECEIPTS_DIR + path.sep) || !fs.existsSync(fullPath)) return null;
+  const data = fs.readFileSync(fullPath);
+  return `data:${mime || 'image/jpeg'};base64,${data.toString('base64')}`;
+}
+
+function formatRegistration(row: any) {
+  if (!row) return null;
+  const amount = typeof row.amount_toman === 'number' && row.amount_toman > 0 ? row.amount_toman : null;
+  const createdDate = String(row.created_at || new Date().toISOString()).slice(0, 10);
+  const reviewedDate = row.reviewed_at ? String(row.reviewed_at).slice(0, 10) : null;
+  const memberName =
+    row.first_name !== undefined || row.last_name !== undefined
+      ? `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim()
+      : undefined;
+
+  return {
+    id: row.id,
+    member_id: row.member_id,
+    branch_id: row.branch_id,
+    branch_slug: row.branch_slug,
+    branch_name: row.branch_name || row.branch_slug,
+    plan_id: row.plan_id,
+    plan_title: row.plan_title,
+    duration_days: row.duration_days,
+    amount_toman: amount,
+    amount_toman_persian: amount ? toPersianDigits(amount.toLocaleString('en-US')) : null,
+    reference_code: row.reference_code || null,
+    notes: row.notes || null,
+    status: row.status,
+    staff_note: row.staff_note || null,
+    reviewed_by: row.reviewed_by || null,
+    reviewed_at: row.reviewed_at || null,
+    reviewed_at_jalali: reviewedDate ? toPersianDigits(toJalali(reviewedDate)) : null,
+    created_at: row.created_at,
+    created_at_jalali: toPersianDigits(toJalali(createdDate)),
+    has_receipt: Boolean(row.receipt_filename),
+    ...(memberName !== undefined ? { member_name: memberName || `عضو #${row.member_id}` } : {}),
+    ...(row.mobile !== undefined ? { member_mobile: row.mobile || '' } : {}),
+    ...(row.date_of_birth !== undefined
+      ? { member_dob_jalali: row.date_of_birth ? toPersianDigits(row.date_of_birth) : null }
+      : {}),
+  };
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
 }
 
 export interface ApiResponse {
@@ -1082,6 +1170,319 @@ export async function handleApiRequest(
   if (endpoint === '/staff/careers' && method === 'GET') {
     const applications = db.prepare('SELECT * FROM career_applications ORDER BY id DESC LIMIT 100').all();
     return { status: 200, body: { success: true, applications } };
+  }
+
+  // ── 10. Online Membership Registration & Card-to-Card Receipt Flow ──
+  if (endpoint === '/me/plans-catalog' && method === 'GET') {
+    return {
+      status: 200,
+      body: {
+        success: true,
+        plans: MEMBERSHIP_PLANS,
+        payment_accounts: BRANCH_PAYMENT_ACCOUNTS,
+      },
+    };
+  }
+
+  if (endpoint === '/me/registrations' && method === 'GET') {
+    const rows = db.prepare(`
+      SELECT r.*, b.name as branch_name
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      WHERE r.member_id = ?
+      ORDER BY r.id DESC
+      LIMIT 50
+    `).all(currentMemberId) as any[];
+    return {
+      status: 200,
+      body: { success: true, registrations: rows.map(formatRegistration) },
+    };
+  }
+
+  if (endpoint === '/me/registrations' && method === 'POST') {
+    const branchSlug = String(body?.branch_slug || '').trim();
+    const planId = String(body?.plan_id || '').trim();
+    const branch = db.prepare('SELECT id, name, slug FROM branches WHERE slug = ? AND is_active = 1').get(branchSlug) as any;
+    if (!branch) {
+      return { status: 400, body: { success: false, message: 'شعبه انتخاب‌شده معتبر نیست.' } };
+    }
+    const plan = getPlanById(planId);
+    if (!plan || plan.branchSlug !== branchSlug) {
+      return { status: 400, body: { success: false, message: 'طرح اشتراک انتخاب‌شده برای این شعبه معتبر نیست.' } };
+    }
+
+    const pendingRow = db.prepare(`
+      SELECT COUNT(*) as cnt FROM membership_registrations
+      WHERE member_id = ? AND status = 'pending'
+    `).get(currentMemberId) as { cnt: number };
+    if (pendingRow.cnt >= 3) {
+      return {
+        status: 429,
+        body: {
+          success: false,
+          message: 'شما حداکثر ۳ درخواست در انتظار بررسی دارید. لطفاً تا بررسی پذیرش شکیبا باشید.',
+        },
+      };
+    }
+
+    const receiptImage = String(body?.receipt_image || '');
+    const savedReceipt = saveReceiptDataUrl(receiptImage);
+    if (!savedReceipt) {
+      return {
+        status: 400,
+        body: {
+          success: false,
+          message: 'تصویر رسید معتبر نیست. لطفاً فایل JPG، PNG یا WebP با حجم کمتر از ۲.۵ مگابایت ارسال کنید.',
+        },
+      };
+    }
+
+    let amountToman: number | null = plan.priceToman;
+    if (amountToman === null && body?.amount_toman !== undefined && body?.amount_toman !== null && body?.amount_toman !== '') {
+      const cleaned = Number(toLatinDigits(String(body.amount_toman)).replace(/[^\d]/g, ''));
+      if (Number.isFinite(cleaned) && cleaned > 0 && cleaned <= 1_000_000_000) {
+        amountToman = Math.round(cleaned);
+      }
+    }
+    const referenceCode = toLatinDigits(String(body?.reference_code || '')).trim().slice(0, 40) || null;
+    const notes = String(body?.notes || '').trim().slice(0, 300) || null;
+
+    const info = db.prepare(`
+      INSERT INTO membership_registrations (
+        member_id, branch_id, branch_slug, plan_id, plan_title, duration_days,
+        amount_toman, reference_code, receipt_filename, receipt_mime, notes, status
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+    `).run(
+      currentMemberId,
+      branch.id,
+      branch.slug,
+      plan.id,
+      plan.title,
+      plan.durationDays,
+      amountToman,
+      referenceCode,
+      savedReceipt.filename,
+      savedReceipt.mime,
+      notes
+    );
+
+    const created = db.prepare(`
+      SELECT r.*, b.name as branch_name
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      WHERE r.id = ?
+    `).get(Number(info.lastInsertRowid)) as any;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        registration: formatRegistration(created),
+        message: 'رسید شما با موفقیت ثبت شد. پس از تأیید پذیرش شعبه، اشتراک شما فعال خواهد شد.',
+      },
+    };
+  }
+
+  const meReceiptMatch = endpoint.match(/^\/me\/registrations\/(\d+)\/receipt$/);
+  if (meReceiptMatch && method === 'GET') {
+    const regId = Number(meReceiptMatch[1]);
+    const row = db.prepare(`
+      SELECT id, member_id, receipt_filename, receipt_mime
+      FROM membership_registrations
+      WHERE id = ? AND member_id = ?
+    `).get(regId, currentMemberId) as any;
+    if (!row) {
+      return { status: 404, body: { success: false, message: 'رسید مورد نظر یافت نشد.' } };
+    }
+    const dataUrl = readReceiptAsDataUrl(row.receipt_filename, row.receipt_mime);
+    if (!dataUrl) {
+      return { status: 404, body: { success: false, message: 'فایل تصویر رسید در دسترس نیست.' } };
+    }
+    return { status: 200, body: { success: true, mime_type: row.receipt_mime, data_url: dataUrl } };
+  }
+
+  if (endpoint === '/staff/registrations' && method === 'GET') {
+    const statusFilter = String(searchParams.get('status') || 'all').trim();
+    const branchIdFilter = Number(searchParams.get('branch_id') || 0);
+    const clauses: string[] = [];
+    const params: any[] = [];
+
+    if (['pending', 'approved', 'rejected'].includes(statusFilter)) {
+      clauses.push('r.status = ?');
+      params.push(statusFilter);
+    }
+    if (Number.isInteger(branchIdFilter) && branchIdFilter > 0) {
+      clauses.push('r.branch_id = ?');
+      params.push(branchIdFilter);
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`
+      SELECT r.*, b.name as branch_name, m.first_name, m.last_name, m.mobile, m.date_of_birth
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      LEFT JOIN members m ON m.id = r.member_id
+      ${whereSql}
+      ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.id DESC
+      LIMIT 100
+    `).all(...params) as any[];
+
+    const pendingCountRow = db.prepare(`
+      SELECT COUNT(*) as cnt FROM membership_registrations WHERE status = 'pending'
+    `).get() as { cnt: number };
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        registrations: rows.map(formatRegistration),
+        pending_count: pendingCountRow.cnt,
+      },
+    };
+  }
+
+  const staffReceiptMatch = endpoint.match(/^\/staff\/registrations\/(\d+)\/receipt$/);
+  if (staffReceiptMatch && method === 'GET') {
+    const regId = Number(staffReceiptMatch[1]);
+    const row = db.prepare(`
+      SELECT id, receipt_filename, receipt_mime FROM membership_registrations WHERE id = ?
+    `).get(regId) as any;
+    if (!row) {
+      return { status: 404, body: { success: false, message: 'رسید مورد نظر یافت نشد.' } };
+    }
+    const dataUrl = readReceiptAsDataUrl(row.receipt_filename, row.receipt_mime);
+    if (!dataUrl) {
+      return { status: 404, body: { success: false, message: 'فایل تصویر رسید در دسترس نیست.' } };
+    }
+    return { status: 200, body: { success: true, mime_type: row.receipt_mime, data_url: dataUrl } };
+  }
+
+  const staffReviewMatch = endpoint.match(/^\/staff\/registrations\/(\d+)\/review$/);
+  if (staffReviewMatch && method === 'POST') {
+    const regId = Number(staffReviewMatch[1]);
+    const action = String(body?.action || '').trim();
+    const staffNote = String(body?.staff_note || '').trim().slice(0, 300) || null;
+
+    if (action !== 'approve' && action !== 'reject') {
+      return { status: 400, body: { success: false, message: 'عملیات بررسی معتبر نیست.' } };
+    }
+
+    const reg = db.prepare(`
+      SELECT r.*, b.name as branch_name
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      WHERE r.id = ?
+    `).get(regId) as any;
+
+    if (!reg) {
+      return { status: 404, body: { success: false, message: 'درخواست ثبت‌نام یافت نشد.' } };
+    }
+    if (reg.status !== 'pending') {
+      return { status: 409, body: { success: false, message: 'این درخواست قبلاً بررسی شده است.' } };
+    }
+
+    if (action === 'reject') {
+      db.prepare(`
+        UPDATE membership_registrations
+        SET status = 'rejected', staff_note = ?, reviewed_by = 1, reviewed_at = datetime('now'), updated_at = datetime('now')
+        WHERE id = ?
+      `).run(staffNote, regId);
+      const updated = db.prepare(`
+        SELECT r.*, b.name as branch_name, m.first_name, m.last_name, m.mobile, m.date_of_birth
+        FROM membership_registrations r
+        LEFT JOIN branches b ON b.id = r.branch_id
+        LEFT JOIN members m ON m.id = r.member_id
+        WHERE r.id = ?
+      `).get(regId) as any;
+      return {
+        status: 200,
+        body: {
+          success: true,
+          registration: formatRegistration(updated),
+          message: 'درخواست رد شد و یادداشت پذیرش برای عضو نمایش داده می‌شود.',
+        },
+      };
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let newMembershipRow: any = null;
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(`
+        UPDATE membership_registrations
+        SET status = 'approved', staff_note = ?, reviewed_by = 1, reviewed_at = datetime('now'), updated_at = datetime('now')
+        WHERE id = ?
+      `).run(staffNote, regId);
+
+      const currentMem = db.prepare(`
+        SELECT * FROM memberships WHERE member_id = ? AND is_current = 1
+      `).get(reg.member_id) as any;
+
+      const startsAt =
+        currentMem &&
+        currentMem.branch_id === reg.branch_id &&
+        currentMem.status === 'active' &&
+        String(currentMem.expires_at) > todayIso
+          ? String(currentMem.expires_at).slice(0, 10)
+          : todayIso;
+      const expiresAt = addDaysIso(startsAt, Number(reg.duration_days));
+
+      db.prepare('UPDATE memberships SET is_current = 0, updated_at = datetime(\'now\') WHERE member_id = ? AND is_current = 1').run(reg.member_id);
+
+      const planLabel = `${reg.plan_title} — ${reg.branch_name || reg.branch_slug}`;
+      const memInfo = db.prepare(`
+        INSERT INTO memberships (member_id, branch_id, external_id, plan_name, status, starts_at, expires_at, is_current)
+        VALUES (?, ?, ?, ?, 'active', ?, ?, 1)
+      `).run(reg.member_id, reg.branch_id, `REG-${reg.id}`, planLabel, startsAt, expiresAt);
+
+      db.prepare(`
+        UPDATE members SET home_branch_id = COALESCE(home_branch_id, ?), updated_at = datetime('now') WHERE id = ?
+      `).run(reg.branch_id, reg.member_id);
+
+      newMembershipRow = db.prepare('SELECT * FROM memberships WHERE id = ?').get(Number(memInfo.lastInsertRowid));
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(reg.member_id) as any;
+    const formattedMem = formatMembership(newMembershipRow);
+    let smsSent = false;
+    if (memberRow && formattedMem) {
+      try {
+        const memberName = `${String(memberRow.first_name || '').trim()} ${String(memberRow.last_name || '').trim()}`.trim() || 'ورزشکار';
+        const smsRes = await sendWelcomeSms(memberRow.mobile_normalized, {
+          name: memberName,
+          branch: reg.branch_name || 'پروشات',
+          date: formattedMem.expires_at_jalali,
+        });
+        smsSent = smsRes.sent;
+      } catch {
+        // Non-blocking SMS dispatch
+      }
+    }
+
+    const updated = db.prepare(`
+      SELECT r.*, b.name as branch_name, m.first_name, m.last_name, m.mobile, m.date_of_birth
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      LEFT JOIN members m ON m.id = r.member_id
+      WHERE r.id = ?
+    `).get(regId) as any;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        registration: formatRegistration(updated),
+        membership: formattedMem,
+        sms_sent: smsSent,
+        message: 'درخواست تأیید و اشتراک عضو با موفقیت فعال شد.',
+      },
+    };
   }
 
   // ── 9. Staff Bulk Member Import (PanelPayamak / CRM sync) ──
