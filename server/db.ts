@@ -280,7 +280,7 @@ function seedInitialData(): void {
       'premium',
       'شیراز، بلوار ارم، خیابان جهاد سازندگی، خیابان سروناز',
       '07138440107',
-      'mixed'
+      'men'
     );
     insertBranch.run(
       'پلاس (قدوسی — آقایان)',
@@ -311,12 +311,17 @@ function seedInitialData(): void {
       'women'
     );
   } else {
-    // Keep Branch 03 name & address synced on existing databases
+    // Keep Branch 03 name & address and Branch 01 gender policy synced on existing databases
     db.prepare(`
       UPDATE branches
       SET name = 'پروشات پلاس بانوان (قدوسی شرقی)',
           address = 'شیراز، ابتدای بلوار قدوسی شرقی، مجتمع تجاری سلطانیه'
       WHERE slug = 'plus-women' AND name LIKE '%لیدی%'
+    `).run();
+    db.prepare(`
+      UPDATE branches
+      SET gender_policy = 'men'
+      WHERE slug = 'premium' AND gender_policy != 'men'
     `).run();
   }
 

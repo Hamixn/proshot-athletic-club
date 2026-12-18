@@ -283,7 +283,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="inline-flex items-center gap-1.5 sm:gap-3 px-2 sm:px-3.5 py-1 sm:py-1.5 border border-[#C9A96A]/45 bg-[#0A0A0C]/90">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#C9A96A] shrink-0" />
                 <span className="text-[9px] sm:text-xs font-bold text-[#F2EFE9] leading-relaxed">
-                  مجموعه کلوب‌های ورزشی پروشات — شیراز
+                  مجموعه باشگاه های ورزشی پروشات — شیراز
                 </span>
               </div>
 
@@ -990,7 +990,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <BrandLogo variant="main" size="md" />
                 <span className="w-px h-5 bg-[#F2EFE9]/15" />
                 <span className="text-xs sm:text-sm font-black text-[#F2EFE9]">
-                  کلوب‌های ورزشی پروشات — شیراز
+                  مجموعه باشگاه های ورزشی پروشات — شیراز
                 </span>
               </div>
 
@@ -1087,7 +1087,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="pt-4 sm:pt-6 border-t border-[#F2EFE9]/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[10px] sm:text-[11px] text-center sm:text-right">
-              <span>تمامی حقوق برای کلوب‌های ورزشی پروشات (شیراز) محفوظ است.</span>
+              <span>تمامی حقوق برای مجموعه باشگاه های ورزشی پروشات (شیراز) محفوظ است.</span>
 
               <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-5">
                 <button
