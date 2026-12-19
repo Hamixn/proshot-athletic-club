@@ -12,6 +12,7 @@ export interface ShirazBranchInfo {
   mapQuery: string;
   image: string;
   secondaryImage: string;
+  gallery?: string[];
   facilities: string[];
   isPremium: boolean;
 }
@@ -31,6 +32,12 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     mapQuery: 'شیراز خیابان سروناز باشگاه پروشات',
     image: 'img/hero-premium.jpg',
     secondaryImage: 'img/spa-jacuzzi.jpg',
+    gallery: [
+      'img/hero-premium.jpg',
+      'img/spa-jacuzzi.jpg',
+      'img/cardio-arena.jpg',
+      'img/lounge-bar.jpg',
+    ],
     facilities: [
       'مجموعه کامل دستگاه‌های Technogym ایتالیا و بخش وزنه آزاد',
       'مجموعه آبی اختصاصی: سونای فنلاندی، جکوزی و حوضچه آب سرد',
@@ -53,9 +60,14 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     mapQuery: 'شیراز میدان مطهری مجتمع سلطانیه باشگاه پروشات',
     image: 'img/hero-standard.jpg',
     secondaryImage: 'img/cardio-arena.jpg',
+    gallery: [
+      'img/hero-standard.jpg',
+      'img/cardio-arena.jpg',
+      'img/proshot-kitchen.jpg',
+    ],
     facilities: [
       'دستگاه‌های حرفه‌ای بدنسازی، رک‌های اسکات و دمبل‌های استاندارد',
-      'بخش هوازی مجهز و استودیوی تمرینات عملکردی و TRX',
+      'بخش هوازی مجهز، تردمیل‌های مدرن و فضای تمرینات عملکردی',
       'سونای خشک، جکوزی و بوفه تغذیه و مکمل‌های ورزشی',
       'آنالیز بدن و برنامه ماهانه تمرین و رژیم در پنل اعضا',
     ],
@@ -75,9 +87,14 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     mapQuery: 'شیراز بلوار قدوسی شرقی مجتمع سلطانیه باشگاه پروشات بانوان',
     image: 'img/studio-lady.jpg',
     secondaryImage: 'img/spa-recovery.jpg',
+    gallery: [
+      'img/studio-lady.jpg',
+      'img/spa-recovery.jpg',
+      'img/proshot-kitchen.jpg',
+    ],
     facilities: [
       'سالن اختصاصی بدنسازی و دستگاه‌های فرم‌دهی ویژه بانوان',
-      'کلاس‌های گروهی ریفورمر پیلاتس، TRX و اسپینینگ',
+      'تمرینات اختصاصی و برنامه‌ریزی شخصی زیر نظر مربیان بانو',
       'سونای خشک، جکوزی و فضای آرام ریکاوری بانوان',
       'برنامه ماهانه تمرین و تغذیه زیر نظر مربیان باتجربه',
     ],
@@ -95,8 +112,13 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phone: '07136473300',
     phoneDisplay: '۰۷۱-۳۶۴۷۳۳۰۰',
     mapQuery: 'شیراز خیابان ملاصدرا خیابان جمالی باشگاه پروشات',
-    image: 'img/cardio-arena.jpg',
-    secondaryImage: 'img/spa-recovery.jpg',
+    image: 'img/mollasadra.jpg',
+    secondaryImage: 'img/plans-banner.jpg',
+    gallery: [
+      'img/mollasadra.jpg',
+      'img/cardio-arena.jpg',
+      'img/plans-banner.jpg',
+    ],
     facilities: [
       'دستگاه‌های کامل بدنسازی، سیم‌کش‌های چندکاره و وزنه آزاد',
       'بخش مجزای هوازی برای استقامت و چربی‌سوزی',
@@ -118,10 +140,15 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phoneDisplay: '۰۷۱-۳۲۲۸۳۵۴۵',
     mapQuery: 'شیراز خیابان خاکشناسی کوچه 7 باشگاه پروشات',
     image: 'img/studio-lady.jpg',
-    secondaryImage: 'img/cardio-arena.jpg',
+    secondaryImage: 'img/lounge-bar.jpg',
+    gallery: [
+      'img/studio-lady.jpg',
+      'img/lounge-bar.jpg',
+      'img/proshot-kitchen.jpg',
+    ],
     facilities: [
       'فضای تمرینی آرام، مدرن و اختصاصی برای بانوان',
-      'کلاس‌های ریفورمر پیلاتس، پیلاتس مت، TRX و فانکشنال',
+      'دستگاه‌های کامل بدنسازی، هوازی و تمرینات اختصاصی بانوان',
       'رختکن‌های مجهز و بوفه نوشیدنی‌های سالم و رژیمی',
       'برنامه‌ریزی شخصی تمرین و تغذیه با پیگیری مداوم مربی',
     ],
@@ -139,13 +166,13 @@ export const PROSHOT_DISCIPLINES = [
   {
     code: '02',
     title: 'تمرینات عملکردی و هوازی',
-    subtitle: 'استودیوهای TRX، اسپینینگ و تجهیزات هوازی مدرن برای افزایش استقامت، چربی‌سوزی و آمادگی کامل بدن.',
+    subtitle: 'تردمیل‌های مدرن Technogym، استر‌کلایمبر، Skillmill و فضای استاندارد هوازی برای افزایش استقامت و چربی‌سوزی.',
     image: 'img/cardio-arena.jpg',
   },
   {
     code: '03',
-    title: 'ریفورمر پیلاتس و حرکات اصلاحی',
-    subtitle: 'کلاس‌های پیلاتس دستگاه با تمرکز روی اصلاح فرم بدن، تقویت عضلات مرکزی و افزایش انعطاف‌پذیری.',
+    title: 'شعب اختصاصی بانوان و فرم‌دهی',
+    subtitle: 'سالن‌های کاملاً مجزای بانوان با دستگاه‌های استاندارد فرم‌دهی، فضای آرام و همراهی مربیان باتجربه بانو.',
     image: 'img/studio-lady.jpg',
   },
   {

@@ -540,4 +540,47 @@ db.prepare("DELETE FROM otp_codes WHERE mobile_normalized IN ('+989170007766', '
 db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170007766', '+989170007755')").run();
 console.log('✅ 13. Online Registration, Receipt Upload Security & Staff Approval Flow: Verified');
 
+// 14. Verify Launch Copy (Zero Classes/Pilates), Verified Saman Bank Accounts, Staff Overview, CSV Export & Cleanup Guard
+import { BRANCH_PAYMENT_ACCOUNTS } from '../frontend/src/data/plans.ts';
+import { runDailyReminders } from '../server/app.ts';
+
+const forbiddenClassRe = /کلاس|پیلاتس|ریفورمر|اسپینینگ|Pilates|PILATES|SPINNING|TRX|گروهی/;
+for (const rel of [
+  'index.html',
+  'frontend/src/data/branches.ts',
+  'frontend/src/data/plans.ts',
+  'frontend/src/pages/LandingPage.tsx',
+  'frontend/src/components/landing/CareersSection.tsx',
+]) {
+  const txt = fs.readFileSync('x:/All/ProshotProject/proshot-member-center/' + rel, 'utf8');
+  assert.strictEqual(forbiddenClassRe.test(txt), false, `Forbidden class/pilates copy found in ${rel}`);
+}
+
+const bySlug = new Map(BRANCH_PAYMENT_ACCOUNTS.map((a) => [a.branchSlug, a]));
+assert.strictEqual(bySlug.get('premium')?.cardNumber, null, 'Premium bank card must remain null until provided');
+for (const slug of ['plus-men', 'plus-women', 'standard-men', 'standard-women']) {
+  const acc = bySlug.get(slug);
+  assert.strictEqual(acc?.cardNumber, '6219861075728674', `Expected verified Saman card for ${slug}`);
+  assert.strictEqual(acc?.sheba, 'IR910560910180002193097002', `Expected verified Saman Sheba for ${slug}`);
+  assert.strictEqual(acc?.bankName, 'بانک سامان');
+}
+
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {})).status, 401);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, authHeader)).status, 403);
+const ovRes = await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(ovRes.status, 200);
+assert.ok(typeof ovRes.body.stats?.total_members === 'number');
+
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {})).status, 401);
+const expRes = await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, staffAuthHeader);
+assert.strictEqual(expRes.status, 200);
+assert.ok(expRes.body.csv.startsWith('\uFEFF'), 'CSV export must include UTF-8 BOM for Excel');
+
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/cleanup-test-data', new URLSearchParams(), {})).status, 401);
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/cleanup-test-data', new URLSearchParams(), {}, staffAuthHeader)).status, 400);
+
+const remStats = await runDailyReminders();
+assert.ok(typeof remStats.renewalSent === 'number');
+console.log('✅ 14. Launch Copy, Saman Bank Accounts, Staff Overview, CSV Export & Reminders: Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

@@ -594,6 +594,29 @@ function handleMockRequest(endpoint: string, _method: string, _body?: any): any 
     return { success: true, mime_type: 'image/jpeg', data_url: target?.receipt_data_url || '' };
   }
 
+  if (endpoint === '/staff/overview') {
+    return {
+      success: true,
+      stats: {
+        total_members: 1,
+        active_memberships: 1,
+        pending_registrations: mockState.registrations.filter((r) => r.status === 'pending').length,
+        today_checkins: mockState.attendances.length,
+        careers_count: 0,
+      },
+      expiring_soon: [],
+    };
+  }
+
+  if (endpoint.startsWith('/staff/export')) {
+    return {
+      success: true,
+      filename: 'proshot-demo.csv',
+      csv: '\uFEFFid,name\r\n1,demo',
+      count: 1,
+    };
+  }
+
   return { success: true };
 }
 

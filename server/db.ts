@@ -302,6 +302,13 @@ export function initDatabase(): void {
   if (!memberCols.includes('welcome_sent_at')) {
     db.exec('ALTER TABLE members ADD COLUMN welcome_sent_at TEXT DEFAULT NULL;');
   }
+  if (!memberCols.includes('last_birthday_sms_year')) {
+    db.exec('ALTER TABLE members ADD COLUMN last_birthday_sms_year INTEGER DEFAULT NULL;');
+  }
+  const membershipCols = (db.prepare('PRAGMA table_info(memberships)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!membershipCols.includes('renewal_reminded_at')) {
+    db.exec('ALTER TABLE memberships ADD COLUMN renewal_reminded_at TEXT DEFAULT NULL;');
+  }
 
   seedInitialData();
 }
@@ -364,6 +371,9 @@ function seedInitialData(): void {
   }
 
   const memberCount = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };
+  if (process.env.NODE_ENV === 'production') {
+    return;
+  }
   if (memberCount.cnt === 0) {
     db.prepare(`
       INSERT INTO members (id, external_id, first_name, last_name, mobile, mobile_normalized, national_code, gender, date_of_birth, home_branch_id, welcome_sent_at, is_verified)

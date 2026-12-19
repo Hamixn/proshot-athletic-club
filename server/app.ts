@@ -9,7 +9,15 @@ import {
   BRANCH_PAYMENT_ACCOUNTS,
   getPlanById,
 } from '../frontend/src/data/plans.ts';
-import { getPanelPayamakConfig, sendOtpSms, sendWelcomeSms } from './sms.ts';
+import {
+  getPanelPayamakConfig,
+  sendOtpSms,
+  sendWelcomeSms,
+  sendRenewalReminderSms,
+  sendCareersReceivedSms,
+  sendPlanReadySms,
+  sendBirthdaySms,
+} from './sms.ts';
 
 initDatabase();
 
@@ -250,6 +258,79 @@ function addDaysIso(isoDate: string, days: number): string {
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
+}
+
+function csvCell(val: unknown): string {
+  const s = String(val ?? '');
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+export async function runDailyReminders(): Promise<{ renewalSent: number; birthdaySent: number }> {
+  let renewalSent = 0;
+  let birthdaySent = 0;
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const in3DaysIso = addDaysIso(todayIso, 3);
+
+  const expiringRows = db.prepare(`
+    SELECT ms.id as membership_id, ms.expires_at, m.first_name, m.last_name, m.mobile_normalized
+    FROM memberships ms
+    JOIN members m ON m.id = ms.member_id
+    WHERE ms.is_current = 1
+      AND ms.status = 'active'
+      AND ms.renewal_reminded_at IS NULL
+      AND ms.expires_at >= ?
+      AND ms.expires_at <= ?
+    LIMIT 100
+  `).all(todayIso, in3DaysIso) as any[];
+
+  for (const row of expiringRows) {
+    const exp = new Date(row.expires_at);
+    const days = Math.max(1, Math.ceil((exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+    const name = `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim() || 'ورزشکار';
+    try {
+      const res = await sendRenewalReminderSms(row.mobile_normalized, {
+        name,
+        days: toPersianDigits(days),
+      });
+      if (res.sent || res.skipped) {
+        db.prepare(`UPDATE memberships SET renewal_reminded_at = datetime('now') WHERE id = ?`).run(row.membership_id);
+        if (res.sent) renewalSent++;
+      }
+    } catch {
+      // Continue processing remaining reminders
+    }
+  }
+
+  if ((process.env.PANELPAYAMAK_BIRTHDAY_PATTERN_CODE || '').trim()) {
+    const todayJalali = toJalali(todayIso); // YYYY/MM/DD
+    const [jYearStr, jMonth, jDay] = todayJalali.split('/');
+    const jYear = Number(jYearStr);
+    const mmdd = `/${jMonth}/${jDay}`;
+    const bdayRows = db.prepare(`
+      SELECT id, first_name, last_name, mobile_normalized
+      FROM members
+      WHERE date_of_birth LIKE ?
+        AND (last_birthday_sms_year IS NULL OR last_birthday_sms_year < ?)
+      LIMIT 100
+    `).all(`%${mmdd}`, jYear) as any[];
+
+    for (const row of bdayRows) {
+      const name = `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim() || 'ورزشکار';
+      try {
+        const res = await sendBirthdaySms(row.mobile_normalized, name);
+        if (res.sent || res.skipped) {
+          db.prepare('UPDATE members SET last_birthday_sms_year = ? WHERE id = ?').run(jYear, row.id);
+          if (res.sent) birthdaySent++;
+        }
+      } catch {
+        // Continue processing remaining birthday SMS
+      }
+    }
+  }
+
+  return { renewalSent, birthdaySent };
 }
 
 export interface ApiResponse {
@@ -986,6 +1067,15 @@ export async function handleApiRequest(
       `).run(memberId, branchId, planType, title, validMonth, content, fileUrl, fileName, fileSize);
 
       const created = db.prepare('SELECT * FROM member_plans WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
+      const targetMember = db.prepare('SELECT first_name, last_name, mobile_normalized FROM members WHERE id = ?').get(memberId) as any;
+      if (targetMember?.mobile_normalized) {
+        const memberName = `${String(targetMember.first_name || '').trim()} ${String(targetMember.last_name || '').trim()}`.trim() || 'ورزشکار';
+        try {
+          await sendPlanReadySms(targetMember.mobile_normalized, memberName);
+        } catch {
+          // Non-blocking SMS dispatch
+        }
+      }
       return {
         status: 200,
         body: {
@@ -1157,6 +1247,12 @@ export async function handleApiRequest(
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(fullName, normalizePhone(rawMobile), role, branchSlug, workBackground, certifications);
 
+    try {
+      await sendCareersReceivedSms(normalizePhone(rawMobile), fullName);
+    } catch {
+      // Non-blocking SMS dispatch
+    }
+
     return {
       status: 200,
       body: {
@@ -1170,6 +1266,165 @@ export async function handleApiRequest(
   if (endpoint === '/staff/careers' && method === 'GET') {
     const applications = db.prepare('SELECT * FROM career_applications ORDER BY id DESC LIMIT 100').all();
     return { status: 200, body: { success: true, applications } };
+  }
+
+  // ── 11. Staff Overview, Expiring-Soon Follow-Up, CSV Export & Test Cleanup ──
+  if (endpoint === '/staff/overview' && method === 'GET') {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const in7DaysIso = addDaysIso(todayIso, 7);
+
+    const totalMembers = (db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number }).cnt;
+    const activeMemberships = (db.prepare(`
+      SELECT COUNT(*) as cnt FROM memberships WHERE is_current = 1 AND status = 'active' AND expires_at >= ?
+    `).get(todayIso) as { cnt: number }).cnt;
+    const pendingRegistrations = (db.prepare(`
+      SELECT COUNT(*) as cnt FROM membership_registrations WHERE status = 'pending'
+    `).get() as { cnt: number }).cnt;
+    const todayCheckins = (db.prepare(`
+      SELECT COUNT(*) as cnt FROM attendance WHERE check_date = ?
+    `).get(todayIso) as { cnt: number }).cnt;
+    const careersCount = (db.prepare('SELECT COUNT(*) as cnt FROM career_applications').get() as { cnt: number }).cnt;
+
+    const expiringRows = db.prepare(`
+      SELECT ms.id, ms.member_id, ms.plan_name, ms.expires_at, b.name as branch_name,
+             m.first_name, m.last_name, m.mobile
+      FROM memberships ms
+      JOIN members m ON m.id = ms.member_id
+      LEFT JOIN branches b ON b.id = ms.branch_id
+      WHERE ms.is_current = 1
+        AND ms.status = 'active'
+        AND ms.expires_at >= ?
+        AND ms.expires_at <= ?
+      ORDER BY ms.expires_at ASC
+      LIMIT 50
+    `).all(todayIso, in7DaysIso) as any[];
+
+    const nowMs = Date.now();
+    const expiringSoon = expiringRows.map((r) => {
+      const daysLeft = Math.max(0, Math.ceil((new Date(r.expires_at).getTime() - nowMs) / (1000 * 60 * 60 * 24)));
+      return {
+        id: r.id,
+        member_id: r.member_id,
+        full_name: `${String(r.first_name || '').trim()} ${String(r.last_name || '').trim()}`.trim() || `عضو #${r.member_id}`,
+        mobile: r.mobile || '',
+        branch_name: r.branch_name || '',
+        plan_name: r.plan_name || '',
+        expires_at_jalali: toPersianDigits(toJalali(r.expires_at)),
+        days_remaining: daysLeft,
+        days_remaining_persian: toPersianDigits(daysLeft),
+      };
+    });
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        stats: {
+          total_members: totalMembers,
+          active_memberships: activeMemberships,
+          pending_registrations: pendingRegistrations,
+          today_checkins: todayCheckins,
+          careers_count: careersCount,
+        },
+        expiring_soon: expiringSoon,
+      },
+    };
+  }
+
+  if (endpoint === '/staff/export' && method === 'GET') {
+    const exportType = String(searchParams.get('type') || '').trim();
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    if (exportType === 'members') {
+      const rows = db.prepare(`
+        SELECT m.id, m.first_name, m.last_name, m.mobile, m.date_of_birth, m.gender,
+               b.name as home_branch_name, m.created_at
+        FROM members m
+        LEFT JOIN branches b ON b.id = m.home_branch_id
+        ORDER BY m.id DESC
+      `).all() as any[];
+      const lines = [
+        ['id', 'first_name', 'last_name', 'mobile', 'date_of_birth', 'gender', 'home_branch', 'created_at'].join(','),
+        ...rows.map((r) => [r.id, r.first_name, r.last_name, r.mobile, r.date_of_birth || '', r.gender || '', r.home_branch_name || '', r.created_at].map(csvCell).join(',')),
+      ];
+      return {
+        status: 200,
+        body: { success: true, filename: `proshot-members-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
+      };
+    }
+
+    if (exportType === 'attendance') {
+      const rows = db.prepare(`
+        SELECT a.id, a.check_date, a.checked_in_at, a.method, a.result,
+               b.name as branch_name, m.first_name, m.last_name, m.mobile
+        FROM attendance a
+        LEFT JOIN branches b ON b.id = a.branch_id
+        LEFT JOIN members m ON m.id = a.member_id
+        ORDER BY a.id DESC
+        LIMIT 2000
+      `).all() as any[];
+      const lines = [
+        ['id', 'check_date', 'checked_in_at', 'branch', 'member_name', 'mobile', 'method', 'result'].join(','),
+        ...rows.map((r) => [
+          r.id, r.check_date, r.checked_in_at, r.branch_name || '',
+          `${r.first_name || ''} ${r.last_name || ''}`.trim(), r.mobile || '', r.method, r.result,
+        ].map(csvCell).join(',')),
+      ];
+      return {
+        status: 200,
+        body: { success: true, filename: `proshot-attendance-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
+      };
+    }
+
+    if (exportType === 'careers') {
+      const rows = db.prepare('SELECT * FROM career_applications ORDER BY id DESC').all() as any[];
+      const lines = [
+        ['id', 'full_name', 'mobile', 'role', 'branch_slug', 'work_background', 'certifications', 'created_at'].join(','),
+        ...rows.map((r) => [r.id, r.full_name, r.mobile, r.role, r.branch_slug, r.work_background, r.certifications || '', r.created_at].map(csvCell).join(',')),
+      ];
+      return {
+        status: 200,
+        body: { success: true, filename: `proshot-careers-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
+      };
+    }
+
+    return { status: 400, body: { success: false, message: 'نوع خروجی انتخاب‌شده معتبر نیست.' } };
+  }
+
+  if (endpoint === '/staff/cleanup-test-data' && method === 'POST') {
+    if (body?.confirm !== 'DELETE_TEST_ARTIFACTS') {
+      return { status: 400, body: { success: false, message: 'تأییدیه حذف داده‌های تست الزامی است.' } };
+    }
+    const deletedCareers = Number(db.prepare(`DELETE FROM career_applications WHERE full_name LIKE '%تست%'`).run().changes);
+    const demoMember = db.prepare(`SELECT id FROM members WHERE id = 101 AND mobile_normalized = '+989121111111'`).get() as { id: number } | undefined;
+    let deletedDemoMember = 0;
+    let deletedMemberships = 0;
+    let deletedAttendance = 0;
+    let deletedPlans = 0;
+    let deletedFeedback = 0;
+    if (demoMember) {
+      deletedMemberships = Number(db.prepare('DELETE FROM memberships WHERE member_id = ?').run(demoMember.id).changes);
+      deletedAttendance = Number(db.prepare('DELETE FROM attendance WHERE member_id = ?').run(demoMember.id).changes);
+      deletedPlans = Number(db.prepare('DELETE FROM member_plans WHERE member_id = ?').run(demoMember.id).changes);
+      deletedFeedback = Number(db.prepare('DELETE FROM feedback WHERE member_id = ?').run(demoMember.id).changes);
+      db.prepare('DELETE FROM qr_nonces WHERE member_id = ?').run(demoMember.id);
+      db.prepare(`DELETE FROM otp_codes WHERE mobile_normalized = '+989121111111'`).run();
+      deletedDemoMember = Number(db.prepare('DELETE FROM members WHERE id = ?').run(demoMember.id).changes);
+    }
+    return {
+      status: 200,
+      body: {
+        success: true,
+        deleted: {
+          test_careers: deletedCareers,
+          demo_member: deletedDemoMember,
+          memberships: deletedMemberships,
+          attendance: deletedAttendance,
+          plans: deletedPlans,
+          feedback: deletedFeedback,
+        },
+      },
+    };
   }
 
   // ── 10. Online Membership Registration & Card-to-Card Receipt Flow ──

@@ -22,7 +22,7 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-const { handleApiRequest } = await import('./app.ts');
+const { handleApiRequest, runDailyReminders } = await import('./app.ts');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
 
@@ -191,3 +191,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`🚀 Proshot Standalone Server listening on http://localhost:${PORT}`);
 });
+
+// Hourly idempotent check for renewal reminders (Pattern 118) & optional birthday SMS
+const reminderTimer = setInterval(() => {
+  runDailyReminders().catch(() => {});
+}, 60 * 60 * 1000);
+reminderTimer.unref();

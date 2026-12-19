@@ -9,6 +9,7 @@ import { OverrideForm } from '../components/staff/OverrideForm';
 import { StaffPlanManager } from '../components/staff/StaffPlanManager';
 import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
 import { StaffRegistrationsManager } from '../components/staff/StaffRegistrationsManager';
+import { StaffOverview } from '../components/staff/StaffOverview';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -28,7 +29,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'overview' | 'plans' | 'feedback' | 'careers'>('scanner');
   const [pendingRegsCount, setPendingRegsCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -310,13 +311,14 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
           <div className="space-y-6">
             <nav
               aria-label="بخش‌های پنل پذیرش"
-              className="grid grid-cols-3 sm:grid-cols-7 border-b border-[#EDE8DF]/12"
+              className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#EDE8DF]/12"
             >
               {[
                 { id: 'scanner', label: 'اسکن بارکد' },
                 { id: 'lookup', label: 'جستجوی عضو' },
                 { id: 'today', label: 'حاضرین امروز' },
                 { id: 'registrations', label: 'ثبت‌نام‌ها', badge: pendingRegsCount },
+                { id: 'overview', label: 'گزارش و پیگیری' },
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
@@ -399,6 +401,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                   onPendingCountChange={setPendingRegsCount}
                 />
               )}
+
+              {activeTab === 'overview' && <StaffOverview />}
 
               {activeTab === 'plans' && (
                 <StaffPlanManager branchId={selectedBranchId || 1} />

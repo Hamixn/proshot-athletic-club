@@ -151,3 +151,29 @@ export async function sendWelcomeSms(
     date: vars.date,
   });
 }
+
+export async function sendRenewalReminderSms(
+  phone: string,
+  vars: { name: string; days: string }
+): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_RENEWAL_PATTERN_CODE || '118').trim();
+  return sendPatternSms(phone, patternCode, { name: vars.name, days: vars.days });
+}
+
+export async function sendCareersReceivedSms(phone: string, name: string): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_CAREERS_PATTERN_CODE || '119').trim();
+  return sendPatternSms(phone, patternCode, { name });
+}
+
+export async function sendPlanReadySms(phone: string, name: string): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_PLAN_PATTERN_CODE || '120').trim();
+  return sendPatternSms(phone, patternCode, { name });
+}
+
+export async function sendBirthdaySms(phone: string, name: string): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_BIRTHDAY_PATTERN_CODE || '').trim();
+  if (!patternCode) {
+    return { sent: false, skipped: true, provider: 'panelpayamak' };
+  }
+  return sendPatternSms(phone, patternCode, { name });
+}

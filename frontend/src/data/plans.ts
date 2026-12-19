@@ -34,7 +34,7 @@ const PREMIUM_FEATURES = [
 
 const PLUS_MEN_FEATURES = [
   'سالن کامل بدنسازی، وزنه آزاد و بخش هوازی مجهز',
-  'دسترسی به سونای خشک، جکوزی و استودیو TRX',
+  'دسترسی به سونای خشک، جکوزی و فضای تمرینات عملکردی',
   'کارت تردد دیجیتال و سابقه حضور در پنل اعضا',
 ];
 
@@ -52,7 +52,7 @@ const STANDARD_MEN_FEATURES = [
 
 const STANDARD_WOMEN_FEATURES = [
   'فضای تمرینی آرام، مدرن و کاملاً اختصاصی بانوان',
-  'رختکن مجهز و امکان شرکت در کلاس‌های گروهی',
+  'رختکن مجهز و تمرین اختصاصی زیر نظر مربیان بانو',
   'کارت تردد دیجیتال و پیگیری برنامه در پنل اعضا',
 ];
 
@@ -111,42 +111,42 @@ export const MEMBERSHIP_PLANS: MembershipPlanTier[] = [
   ...buildBranchPlans('standard-women', STANDARD_WOMEN_FEATURES),
 ];
 
-// Single source of truth for branch card-to-card accounts (fill cardNumber & bankName when ready)
+// Single source of truth for branch card-to-card accounts (Saman Bank shared across non-Premium branches)
 export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
   {
     branchSlug: 'premium',
-    bankName: 'اطلاعات بانکی شعبه',
+    bankName: 'اطلاعات بانکی شعبه پریمیوم',
     accountHolder: 'مجموعه باشگاه‌های ورزشی پروشات',
     cardNumber: null,
     sheba: null,
   },
   {
     branchSlug: 'plus-men',
-    bankName: 'اطلاعات بانکی شعبه',
-    accountHolder: 'مجموعه باشگاه‌های ورزشی پروشات',
-    cardNumber: null,
-    sheba: null,
+    bankName: 'بانک سامان',
+    accountHolder: 'بیژن پور شیروان گرائی',
+    cardNumber: '6219861075728674',
+    sheba: 'IR910560910180002193097002',
   },
   {
     branchSlug: 'plus-women',
-    bankName: 'اطلاعات بانکی شعبه',
-    accountHolder: 'مجموعه باشگاه‌های ورزشی پروشات',
-    cardNumber: null,
-    sheba: null,
+    bankName: 'بانک سامان',
+    accountHolder: 'بیژن پور شیروان گرائی',
+    cardNumber: '6219861075728674',
+    sheba: 'IR910560910180002193097002',
   },
   {
     branchSlug: 'standard-men',
-    bankName: 'اطلاعات بانکی شعبه',
-    accountHolder: 'مجموعه باشگاه‌های ورزشی پروشات',
-    cardNumber: null,
-    sheba: null,
+    bankName: 'بانک سامان',
+    accountHolder: 'بیژن پور شیروان گرائی',
+    cardNumber: '6219861075728674',
+    sheba: 'IR910560910180002193097002',
   },
   {
     branchSlug: 'standard-women',
-    bankName: 'اطلاعات بانکی شعبه',
-    accountHolder: 'مجموعه باشگاه‌های ورزشی پروشات',
-    cardNumber: null,
-    sheba: null,
+    bankName: 'بانک سامان',
+    accountHolder: 'بیژن پور شیروان گرائی',
+    cardNumber: '6219861075728674',
+    sheba: 'IR910560910180002193097002',
   },
 ];
 

@@ -33,6 +33,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [selectedBranch, setSelectedBranch] = useState<ShirazBranchInfo>(
     () => SHIRAZ_BRANCHES.find((b) => b.slug === activeBranchSlug) || SHIRAZ_BRANCHES[0]
   );
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isReceptionOpen, setIsReceptionOpen] = useState(false);
 
@@ -73,6 +74,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const handleBranchSelect = (branch: ShirazBranchInfo, scrollOnMobile = false) => {
     setSelectedBranch(branch);
+    setActivePhotoIdx(0);
     if (scrollOnMobile && typeof window !== 'undefined' && window.innerWidth < 768) {
       setTimeout(() => {
         showcaseCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -320,7 +322,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <Parallax speed={-18}>
                 <p className="text-[11px] sm:text-lg text-[#F2EFE9]/85 max-w-2xl leading-5 sm:leading-8 font-normal line-clamp-3 sm:line-clamp-none">
-                  پنج شعبه تخصصی در شیراز با دستگاه‌های Technogym ایتالیا، مربیان حرفه‌ای، استودیوهای ریفورمر پیلاتس، مجموعه آبی و ریکاوری، و پنل آنلاین اعضا.
+                  پنج شعبه تخصصی در شیراز با دستگاه‌های Technogym ایتالیا، مربیان حرفه‌ای، فضای اختصاصی آقایان و بانوان، تمرینات شخصی زیر نظر مربی، مجموعه آبی و ریکاوری، و پنل آنلاین اعضا.
                 </p>
               </Parallax>
 
@@ -452,7 +454,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>—</span>
                 <span className="text-[#F2EFE9]">TECHNOGYM STRENGTH & CARDIO</span>
                 <span>—</span>
-                <span>TRX • SPINNING • REFORMER PILATES</span>
+                <span>PERSONAL TRAINING • INBODY • RECOVERY</span>
                 <span>—</span>
                 <span>SAUNA • JACUZZI • COLD PLUNGE</span>
                 <span>—</span>
@@ -549,7 +551,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="order-1 lg:order-2 lg:col-span-6 relative min-h-[220px] sm:min-h-[480px] bg-[#070708] p-3 sm:p-8 flex flex-col justify-between overflow-hidden branch-wipe"
               >
                 <ParallaxFrame
-                  src={resolveAssetPath(selectedBranch.image)}
+                  src={resolveAssetPath((selectedBranch.gallery && selectedBranch.gallery[activePhotoIdx]) || selectedBranch.image)}
                   alt={selectedBranch.name}
                   speed={0.28}
                   enableTilt={true}
@@ -603,6 +605,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </Parallax>
                   </div>
                 </ParallaxFrame>
+
+                {selectedBranch.gallery && selectedBranch.gallery.length > 1 && (
+                  <div className="mt-3 grid grid-cols-4 gap-2" role="tablist" aria-label="گالری تصاویر شعبه">
+                    {selectedBranch.gallery.map((imgPath, gIdx) => {
+                      const isCurrent = activePhotoIdx === gIdx;
+                      return (
+                        <button
+                          key={imgPath}
+                          type="button"
+                          onClick={() => setActivePhotoIdx(gIdx)}
+                          aria-label={`تصویر ${gIdx + 1} شعبه ${selectedBranch.shortName}`}
+                          className={`relative h-12 sm:h-16 overflow-hidden border transition-all cursor-pointer rounded-[2px] ${
+                            isCurrent
+                              ? 'border-[#C9A96A] opacity-100'
+                              : 'border-[#F2EFE9]/15 opacity-55 hover:opacity-90'
+                          }`}
+                        >
+                          <img
+                            src={resolveAssetPath(imgPath)}
+                            alt=""
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Details Column (order-2 lg:order-1) */}
