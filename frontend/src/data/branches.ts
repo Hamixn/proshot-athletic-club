@@ -164,6 +164,6 @@ export const PROSHOT_DISCIPLINES = [
     code: '06',
     title: 'فضای آرام، تهویه و بار سلامت',
     subtitle: 'تهویه مطبوع مداوم، فضایی آرام و اسموتی‌بار نوشیدنی‌های سالم برای تکمیل تمرین شما.',
-    image: 'img/hero-standard.jpg',
+    image: 'img/lounge-bar.jpg',
   },
 ];
