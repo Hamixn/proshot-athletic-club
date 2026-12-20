@@ -113,11 +113,11 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phoneDisplay: '۰۷۱-۳۶۴۷۳۳۰۰',
     mapQuery: 'شیراز خیابان ملاصدرا خیابان جمالی باشگاه پروشات',
     image: 'img/mollasadra.jpg',
-    secondaryImage: 'img/plans-banner.jpg',
+    secondaryImage: 'img/mollasadra-treadmills.jpg',
     gallery: [
       'img/mollasadra.jpg',
-      'img/cardio-arena.jpg',
-      'img/plans-banner.jpg',
+      'img/mollasadra-strength.jpg',
+      'img/mollasadra-treadmills.jpg',
     ],
     facilities: [
       'دستگاه‌های کامل بدنسازی، سیم‌کش‌های چندکاره و وزنه آزاد',
