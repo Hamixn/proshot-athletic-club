@@ -22,7 +22,8 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-const { handleApiRequest, runDailyReminders } = await import('./app.ts');
+const { handleApiRequest, runDailyReminders, verifySessionToken } = await import('./app.ts');
+const { BACKUPS_DIR, createDatabaseBackup, listDatabaseBackups } = await import('./db.ts');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
 
@@ -75,6 +76,34 @@ const server = http.createServer(async (req, res) => {
 
   // Handle REST API
   if (url.pathname.startsWith('/api/v1')) {
+    // Raw binary download for authenticated SQLite backups
+    const backupDownloadMatch = req.method === 'GET' && url.pathname.match(/^\/api\/v1\/staff\/backups\/([A-Za-z0-9._-]+\.sqlite)$/);
+    if (backupDownloadMatch) {
+      const authHeader = req.headers.authorization || '';
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+      const session = verifySessionToken(bearer);
+      if (!session || session.role !== 'staff') {
+        res.writeHead(session ? 403 : 401, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, message: 'دسترسی غیرمجاز به فایل پشتیبان.' }));
+        return;
+      }
+      const filename = path.basename(backupDownloadMatch[1]);
+      const fullPath = path.resolve(BACKUPS_DIR, filename);
+      if (!fullPath.startsWith(BACKUPS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, message: 'فایل پشتیبان یافت نشد.' }));
+        return;
+      }
+      const stat = fs.statSync(fullPath);
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(stat.size),
+      });
+      fs.createReadStream(fullPath).pipe(res);
+      return;
+    }
+
     let rawBody = '';
     let bodyTooLarge = false;
     for await (const chunk of req) {
@@ -197,3 +226,24 @@ const reminderTimer = setInterval(() => {
   runDailyReminders().catch(() => {});
 }, 60 * 60 * 1000);
 reminderTimer.unref();
+
+// Automated online SQLite backups (startup check if >12h old, then every 24h, keeps latest 14)
+try {
+  const existing = listDatabaseBackups();
+  const latestAgeMs = existing[0] ? Date.now() - Date.parse(existing[0].created_at) : Infinity;
+  if (latestAgeMs > 12 * 60 * 60 * 1000) {
+    const snap = createDatabaseBackup('startup');
+    console.log(`🗄️  Startup SQLite backup saved: ${snap.filename} (${snap.size_bytes} bytes)`);
+  }
+} catch (err: any) {
+  console.error('Startup SQLite backup failed:', err?.message || err);
+}
+const backupTimer = setInterval(() => {
+  try {
+    const snap = createDatabaseBackup('auto');
+    console.log(`🗄️  Daily SQLite backup saved: ${snap.filename} (${snap.size_bytes} bytes)`);
+  } catch (err: any) {
+    console.error('Daily SQLite backup failed:', err?.message || err);
+  }
+}, 24 * 60 * 60 * 1000);
+backupTimer.unref();

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,74 @@ export const RECEIPTS_DIR = path.join(DATA_DIR, 'receipts');
 if (!fs.existsSync(RECEIPTS_DIR)) {
   fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
 }
+export const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+if (!fs.existsSync(BACKUPS_DIR)) {
+  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+}
 export const db = new DatabaseSync(DB_PATH);
+
+export function hashStaffPin(pin: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(pin, salt, 32).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+export function verifyStaffPin(pin: string, stored: string): boolean {
+  const parts = String(stored || '').split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  const derived = crypto.scryptSync(pin, salt, 32);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export interface BackupEntry {
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export function listDatabaseBackups(): BackupEntry[] {
+  if (!fs.existsSync(BACKUPS_DIR)) return [];
+  return fs
+    .readdirSync(BACKUPS_DIR)
+    .filter((f) => /^proshot-backup-.*\.sqlite$/.test(f))
+    .map((filename) => {
+      const stat = fs.statSync(path.join(BACKUPS_DIR, filename));
+      return {
+        filename,
+        size_bytes: stat.size,
+        created_at: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export function createDatabaseBackup(reason: 'auto' | 'manual' | 'startup' = 'auto', keepCount = 14): BackupEntry {
+  if (!fs.existsSync(BACKUPS_DIR)) {
+    fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const filename = `proshot-backup-${stamp}-${reason}.sqlite`;
+  const targetPath = path.join(BACKUPS_DIR, filename);
+  const sqlPath = targetPath.replace(/'/g, "''");
+  // VACUUM INTO creates a consistent atomic snapshot even while WAL mode is live
+  db.exec(`VACUUM INTO '${sqlPath}'`);
+
+  const all = listDatabaseBackups();
+  for (const old of all.slice(keepCount)) {
+    try {
+      fs.unlinkSync(path.join(BACKUPS_DIR, old.filename));
+    } catch {
+      // Ignore cleanup errors for old snapshots
+    }
+  }
+
+  const stat = fs.statSync(targetPath);
+  return { filename, size_bytes: stat.size, created_at: stat.mtime.toISOString() };
+}
 
 // Enable WAL mode and foreign keys
 db.exec('PRAGMA journal_mode = WAL;');
@@ -40,6 +108,7 @@ export const SCHEMA_TABLES = [
   'consultation_leads',
   'career_applications',
   'membership_registrations',
+  'staff_users',
 ] as const;
 
 export function initDatabase(): void {
@@ -281,6 +350,19 @@ export function initDatabase(): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- 18. Receptionist & Staff Accounts
+    CREATE TABLE IF NOT EXISTS staff_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      pin_hash TEXT NOT NULL,
+      branch_slug TEXT DEFAULT NULL,
+      role TEXT NOT NULL DEFAULT 'receptionist',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     -- Essential Performance Indexes
     CREATE INDEX IF NOT EXISTS idx_members_mobile ON members(mobile_normalized);
     CREATE INDEX IF NOT EXISTS idx_memberships_member ON memberships(member_id, is_current);
@@ -368,6 +450,40 @@ function seedInitialData(): void {
       SET gender_policy = 'men'
       WHERE slug = 'premium' AND gender_policy != 'men'
     `).run();
+  }
+
+  const staffCount = db.prepare('SELECT COUNT(*) as cnt FROM staff_users').get() as { cnt: number };
+  if (staffCount.cnt === 0) {
+    const isProd = process.env.NODE_ENV === 'production';
+    const defaults = [
+      {
+        username: 'reception1',
+        displayName: 'پذیرش ۱',
+        pin: (process.env.PROSHOT_RECEPTIONIST_1_PIN || (isProd ? '' : '111222')).trim(),
+        branchSlug: null as string | null,
+      },
+      {
+        username: 'reception2',
+        displayName: 'پذیرش ۲',
+        pin: (process.env.PROSHOT_RECEPTIONIST_2_PIN || (isProd ? '' : '333444')).trim(),
+        branchSlug: null as string | null,
+      },
+      {
+        username: 'reception3',
+        displayName: 'پذیرش ۳',
+        pin: (process.env.PROSHOT_RECEPTIONIST_3_PIN || (isProd ? '' : '555666')).trim(),
+        branchSlug: null as string | null,
+      },
+    ];
+    const insertStaff = db.prepare(`
+      INSERT OR IGNORE INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active)
+      VALUES (?, ?, ?, ?, 'receptionist', 1)
+    `);
+    for (const acc of defaults) {
+      if (acc.pin) {
+        insertStaff.run(acc.username, acc.displayName, hashStaffPin(acc.pin), acc.branchSlug);
+      }
+    }
   }
 
   const memberCount = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };

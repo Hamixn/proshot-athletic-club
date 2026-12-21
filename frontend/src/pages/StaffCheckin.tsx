@@ -24,6 +24,7 @@ interface StaffCheckinProps {
 
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [staffAuthed, setStaffAuthed] = useState<boolean>(() => Boolean(api.getStaffToken()));
+  const [staffDisplayName, setStaffDisplayName] = useState<string>('');
   const [staffPin, setStaffPin] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -41,10 +42,15 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
   useEffect(() => {
     if (!staffAuthed) return;
-    api.get('/auth/staff-me').catch(() => {
-      api.setStaffToken(null);
-      setStaffAuthed(false);
-    });
+    api.get<{ success: boolean; display_name?: string }>('/auth/staff-me')
+      .then((res) => {
+        if (res?.display_name) setStaffDisplayName(res.display_name);
+      })
+      .catch(() => {
+        api.setStaffToken(null);
+        setStaffAuthed(false);
+        setStaffDisplayName('');
+      });
     api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
       .then((res) => {
         if (typeof res?.pending_count === 'number') setPendingRegsCount(res.pending_count);
@@ -79,12 +85,13 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     }
     setAuthLoading(true);
     try {
-      const res = await api.post<{ success: boolean; token: string }>('/auth/staff-login', {
+      const res = await api.post<{ success: boolean; token: string; display_name?: string }>('/auth/staff-login', {
         pin: staffPin.trim(),
       });
       if (res.token) {
         api.setStaffToken(res.token);
         setStaffPin('');
+        if (res.display_name) setStaffDisplayName(res.display_name);
         setStaffAuthed(true);
       }
     } catch (err: any) {
@@ -97,6 +104,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const handleStaffLogout = () => {
     api.setStaffToken(null);
     setStaffAuthed(false);
+    setStaffDisplayName('');
     setResult(null);
     setError(null);
   };
@@ -255,6 +263,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
               style={{ color: isPremium ? '#C9A96A' : '#B9BCC2' }}
             >
               {isPremium ? 'واحد پذیرش شعبه پریمیوم — شیراز' : 'واحد پذیرش شعب پروشات — شیراز'}
+              {staffDisplayName ? ` · ${staffDisplayName}` : ''}
             </span>
             <h2 className="text-xl font-black text-[#EDE8DF]">
               {currentBranch?.name || 'واحد پذیرش باشگاه پروشات'}

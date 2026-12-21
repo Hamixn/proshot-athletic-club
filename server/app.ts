@@ -1,7 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, initDatabase, RECEIPTS_DIR } from './db.ts';
+import {
+  db,
+  initDatabase,
+  RECEIPTS_DIR,
+  BACKUPS_DIR,
+  verifyStaffPin,
+  createDatabaseBackup,
+  listDatabaseBackups,
+} from './db.ts';
 import { normalizePhone, isValidIranianMobile } from '../frontend/src/lib/phone.ts';
 import { toJalali, toPersianDigits, toLatinDigits } from '../frontend/src/lib/jalali.ts';
 import {
@@ -35,10 +43,22 @@ function safeEqual(a: string, b: string): boolean {
 export interface SessionPayload {
   id: number;
   role: 'member' | 'staff';
+  staffName?: string;
+  staffRole?: 'admin' | 'receptionist';
 }
 
-export function signSessionToken(subjectId: number, role: 'member' | 'staff' = 'member'): string {
-  const payload = JSON.stringify({ mid: subjectId, role, iat: Math.floor(Date.now() / 1000) });
+export function signSessionToken(
+  subjectId: number,
+  role: 'member' | 'staff' = 'member',
+  staffMeta?: { staffName?: string; staffRole?: 'admin' | 'receptionist' }
+): string {
+  const payload = JSON.stringify({
+    mid: subjectId,
+    role,
+    ...(staffMeta?.staffName ? { sname: staffMeta.staffName } : {}),
+    ...(staffMeta?.staffRole ? { srole: staffMeta.staffRole } : {}),
+    iat: Math.floor(Date.now() / 1000),
+  });
   const b64 = Buffer.from(payload).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(b64).digest('base64url');
   return `${b64}.${sig}`;
@@ -60,7 +80,12 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
     }
     if (typeof parsed.mid !== 'number') return null;
     const role: 'member' | 'staff' = parsed.role === 'staff' ? 'staff' : 'member';
-    return { id: parsed.mid, role };
+    return {
+      id: parsed.mid,
+      role,
+      ...(typeof parsed.sname === 'string' ? { staffName: parsed.sname } : {}),
+      ...(parsed.srole === 'admin' || parsed.srole === 'receptionist' ? { staffRole: parsed.srole } : {}),
+    };
   } catch {
     return null;
   }
@@ -393,17 +418,61 @@ export async function handleApiRequest(
   // ── 1. Auth Endpoints ──
   if (endpoint === '/auth/staff-login' && method === 'POST') {
     const pin = toLatinDigits(String(body?.pin || '')).trim();
-    if (!pin || !safeEqual(pin, STAFF_PIN)) {
+    const username = String(body?.username || '').trim().toLowerCase();
+    if (!pin) {
       return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
     }
-    const staffToken = signSessionToken(1, 'staff');
+
+    // Master manager PIN (backward-compatible with existing single-PIN login)
+    if (!username && safeEqual(pin, STAFF_PIN)) {
+      const staffToken = signSessionToken(0, 'staff', { staffName: 'مدیر کل', staffRole: 'admin' });
+      db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, details) VALUES (0, 'staff_login', 'staff_user', 'مدیر کل')`).run();
+      return {
+        status: 200,
+        body: {
+          success: true,
+          token: staffToken,
+          role: 'staff',
+          staff_role: 'admin',
+          display_name: 'مدیر کل',
+          message: 'ورود مدیر کل به کنسول پرسنلی انجام شد.',
+        },
+      };
+    }
+
+    // Individual receptionist accounts (PIN-only or username+PIN)
+    const candidates = (
+      username
+        ? db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role FROM staff_users WHERE username = ? AND is_active = 1').all(username)
+        : db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role FROM staff_users WHERE is_active = 1').all()
+    ) as Array<{ id: number; username: string; display_name: string; pin_hash: string; branch_slug: string | null; role: string }>;
+
+    const matched = candidates.find((u) => verifyStaffPin(pin, u.pin_hash));
+    if (!matched) {
+      return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
+    }
+
+    db.prepare(`UPDATE staff_users SET last_login_at = datetime('now') WHERE id = ?`).run(matched.id);
+    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_login', 'staff_user', ?, ?)`).run(
+      matched.id,
+      matched.id,
+      `${matched.display_name} (${matched.username})`
+    );
+    const staffRole: 'admin' | 'receptionist' = matched.role === 'admin' ? 'admin' : 'receptionist';
+    const staffToken = signSessionToken(matched.id, 'staff', {
+      staffName: matched.display_name,
+      staffRole,
+    });
     return {
       status: 200,
       body: {
         success: true,
         token: staffToken,
         role: 'staff',
-        message: 'ورود به کنسول پرسنلی با موفقیت انجام شد.',
+        staff_role: staffRole,
+        username: matched.username,
+        display_name: matched.display_name,
+        message: `ورود ${matched.display_name} با موفقیت انجام شد.`,
       },
     };
   }
@@ -411,7 +480,14 @@ export async function handleApiRequest(
   if (endpoint === '/auth/staff-me' && method === 'GET') {
     return {
       status: 200,
-      body: { success: true, authenticated: true, role: 'staff' },
+      body: {
+        success: true,
+        authenticated: true,
+        role: 'staff',
+        id: session?.id ?? 0,
+        staff_role: session?.staffRole || 'admin',
+        display_name: session?.staffName || 'پرسنل پذیرش',
+      },
     };
   }
 
@@ -1831,6 +1907,43 @@ export async function handleApiRequest(
         updated,
         skipped,
         total_members: totalRow.cnt,
+      },
+    };
+  }
+
+  // ── Staff Accounts & SQLite Backups ──
+  if (endpoint === '/staff/accounts' && method === 'GET') {
+    const rows = db.prepare(`
+      SELECT id, username, display_name, branch_slug, role, is_active, last_login_at, created_at
+      FROM staff_users
+      ORDER BY id ASC
+    `).all();
+    return { status: 200, body: { success: true, data: rows } };
+  }
+
+  if (endpoint === '/staff/backups' && method === 'GET') {
+    return {
+      status: 200,
+      body: {
+        success: true,
+        backups_dir: path.basename(BACKUPS_DIR),
+        data: listDatabaseBackups(),
+      },
+    };
+  }
+
+  if (endpoint === '/staff/backups' && method === 'POST') {
+    const created = createDatabaseBackup('manual');
+    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, details) VALUES (?, 'db_backup_manual', 'database', ?)`).run(
+      session?.id ?? 0,
+      created.filename
+    );
+    return {
+      status: 201,
+      body: {
+        success: true,
+        backup: created,
+        message: 'نسخه پشتیبان دیتابیس با موفقیت ذخیره شد.',
       },
     };
   }

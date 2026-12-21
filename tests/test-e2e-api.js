@@ -583,4 +583,37 @@ const remStats = await runDailyReminders();
 assert.ok(typeof remStats.renewalSent === 'number');
 console.log('✅ 14. Launch Copy, Saman Bank Accounts, Staff Overview, CSV Export & Reminders: Verified');
 
+// 15. Verify 3 Receptionist Accounts & Automated SQLite Backups
+import { BACKUPS_DIR } from '../server/db.ts';
+for (const [uname, pin, expectedName] of [
+  ['reception1', '111222', 'پذیرش ۱'],
+  ['reception2', '333444', 'پذیرش ۲'],
+  ['reception3', '555666', 'پذیرش ۳'],
+]) {
+  const loginRes = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin });
+  assert.strictEqual(loginRes.status, 200, `${uname} login failed`);
+  assert.strictEqual(loginRes.body.username, uname);
+  assert.strictEqual(loginRes.body.display_name, expectedName);
+  assert.strictEqual(loginRes.body.staff_role, 'receptionist');
+  const meRes = await handleApiRequest('GET', '/api/v1/auth/staff-me', new URLSearchParams(), {}, `Bearer ${loginRes.body.token}`);
+  assert.strictEqual(meRes.status, 200);
+  assert.strictEqual(meRes.body.display_name, expectedName);
+}
+
+const accountsRes = await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(accountsRes.status, 200);
+assert.strictEqual(accountsRes.body.data.length, 3);
+assert.ok(accountsRes.body.data.every((a) => !('pin_hash' in a)), 'pin_hash must never be returned');
+
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {})).status, 401);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {}, authHeader)).status, 403);
+const snapRes = await handleApiRequest('POST', '/api/v1/staff/backups', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(snapRes.status, 201);
+assert.ok(snapRes.body.backup.size_bytes > 0);
+const listRes = await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(listRes.status, 200);
+assert.ok(listRes.body.data.some((b) => b.filename === snapRes.body.backup.filename));
+fs.unlinkSync(BACKUPS_DIR + '/' + snapRes.body.backup.filename);
+console.log('✅ 15. Three Receptionist Accounts & Online SQLite Backups: Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');
