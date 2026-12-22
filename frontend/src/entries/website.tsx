@@ -131,6 +131,7 @@ const ProshotWebsiteApp: React.FC = () => {
           key={`festival-${portalKey}`}
           initialBranchSlug={branchSlug}
           onBackToSite={() => handleNavigate('landing')}
+          onGoRegister={(slug) => handleNavigate('member', slug, 'register')}
         />
       )}
     </RTLProvider>
