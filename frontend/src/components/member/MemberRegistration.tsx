@@ -105,7 +105,7 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [copiedField, setCopiedField] = useState<'card' | 'sheba' | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const [previewModal, setPreviewModal] = useState<{ open: boolean; loading: boolean; dataUrl: string | null }>({
     open: false,
@@ -192,7 +192,7 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
     setError(null);
   };
 
-  const handleCopy = async (value: string, field: 'card' | 'sheba') => {
+  const handleCopy = async (value: string, field: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
@@ -433,81 +433,105 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
             </h3>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-[4px] border border-[#C9A96A]/40 bg-gradient-to-br from-[#171614] via-[#101012] to-[#0B0B0D] space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[#C9A96A]">
-                <CreditCard className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-bold">
-                  {paymentAccount?.bankName || 'اطلاعات بانکی شعبه'}
-                </span>
-              </div>
-              <span className="text-[10px] text-[#8A857B] font-bold">
-                {selectedBranch.name}
-              </span>
-            </div>
-
+          <div className="space-y-3">
             {paymentAccount?.cardNumber ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span
-                    className="text-lg sm:text-xl font-mono font-black text-[#EDE8DF] select-all"
-                    dir="ltr"
-                  >
-                    {formatCardNumber(paymentAccount.cardNumber)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(paymentAccount.cardNumber!, 'card')}
-                    className="min-h-[44px] px-3.5 inline-flex items-center gap-1.5 rounded-[2px] bg-[#C9A96A]/15 border border-[#C9A96A]/45 text-[#C9A96A] text-xs font-bold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors cursor-pointer"
-                  >
-                    {copiedField === 'card' ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>کپی شد</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>کپی شماره کارت</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+              [
+                {
+                  bankName: paymentAccount.bankName,
+                  accountHolder: paymentAccount.accountHolder,
+                  cardNumber: paymentAccount.cardNumber,
+                  sheba: paymentAccount.sheba,
+                },
+                ...(paymentAccount.alternateAccounts || []),
+              ].map((acc, idx) => (
+                <div
+                  key={acc.cardNumber}
+                  className="p-4 sm:p-5 rounded-[4px] border border-[#C9A96A]/40 bg-gradient-to-br from-[#171614] via-[#101012] to-[#0B0B0D] space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[#C9A96A]">
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                      <span className="text-xs font-bold">{acc.bankName}</span>
+                    </div>
+                    <span className="text-[10px] text-[#8A857B] font-bold">
+                      {idx === 0 ? selectedBranch.name : 'حساب جایگزین واریز'}
+                    </span>
+                  </div>
 
-                {paymentAccount.sheba && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EDE8DF]/10 text-[11px]">
-                    <span className="font-mono text-[#8A857B]" dir="ltr">
-                      {paymentAccount.sheba}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span
+                      className="text-lg sm:text-xl font-mono font-black text-[#EDE8DF] select-all"
+                      dir="ltr"
+                    >
+                      {formatCardNumber(acc.cardNumber)}
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleCopy(paymentAccount.sheba!, 'sheba')}
-                      className="min-h-[36px] px-2.5 text-[#C9A96A] hover:underline font-bold cursor-pointer"
+                      onClick={() => handleCopy(acc.cardNumber, `card-${idx}`)}
+                      className="min-h-[44px] px-3.5 inline-flex items-center gap-1.5 rounded-[2px] bg-[#C9A96A]/15 border border-[#C9A96A]/45 text-[#C9A96A] text-xs font-bold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors cursor-pointer"
                     >
-                      {copiedField === 'sheba' ? 'شبا کپی شد' : 'کپی شبا'}
+                      {copiedField === `card-${idx}` ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>کپی شد</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>کپی شماره کارت</span>
+                        </>
+                      )}
                     </button>
                   </div>
-                )}
 
-                <p className="text-[11px] text-[#8A857B]">
-                  به نام: <span className="text-[#EDE8DF] font-bold">{paymentAccount.accountHolder}</span>
-                </p>
-              </div>
+                  {acc.sheba && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EDE8DF]/10 text-[11px]">
+                      <span className="font-mono text-[#8A857B]" dir="ltr">
+                        {acc.sheba}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(acc.sheba!, `sheba-${idx}`)}
+                        className="min-h-[36px] px-2.5 text-[#C9A96A] hover:underline font-bold cursor-pointer"
+                      >
+                        {copiedField === `sheba-${idx}` ? 'شبا کپی شد' : 'کپی شبا'}
+                      </button>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-[#8A857B]">
+                    به نام: <span className="text-[#EDE8DF] font-bold">{acc.accountHolder}</span>
+                  </p>
+                </div>
+              ))
             ) : (
-              <div className="space-y-3 py-1">
-                <p className="text-xs text-[#EDE8DF]/90 leading-relaxed">
-                  شماره کارت و تعرفه نهایی این شعبه به‌زودی درج می‌شود. برای دریافت مبلغ و شماره کارت همین الان، با پذیرش شعبه تماس بگیرید:
-                </p>
-                {selectedBranch.phone && (
-                  <a
-                    href={`tel:${selectedBranch.phone}`}
-                    className="min-h-[44px] px-4 inline-flex items-center justify-center gap-2 rounded-[2px] border border-[#C9A96A]/55 bg-[#C9A96A]/10 text-[#C9A96A] text-xs font-extrabold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors"
-                    dir="ltr"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>{selectedBranch.phoneDisplay}</span>
-                  </a>
-                )}
+              <div className="p-4 sm:p-5 rounded-[4px] border border-[#C9A96A]/40 bg-gradient-to-br from-[#171614] via-[#101012] to-[#0B0B0D] space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[#C9A96A]">
+                    <CreditCard className="w-4 h-4 shrink-0" />
+                    <span className="text-xs font-bold">
+                      {paymentAccount?.bankName || 'اطلاعات بانکی شعبه'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-[#8A857B] font-bold">
+                    {selectedBranch.name}
+                  </span>
+                </div>
+                <div className="space-y-3 py-1">
+                  <p className="text-xs text-[#EDE8DF]/90 leading-relaxed">
+                    شماره کارت و تعرفه نهایی این شعبه به‌زودی درج می‌شود. برای دریافت مبلغ و شماره کارت همین الان، با پذیرش شعبه تماس بگیرید:
+                  </p>
+                  {selectedBranch.phone && (
+                    <a
+                      href={`tel:${selectedBranch.phone}`}
+                      className="min-h-[44px] px-4 inline-flex items-center justify-center gap-2 rounded-[2px] border border-[#C9A96A]/55 bg-[#C9A96A]/10 text-[#C9A96A] text-xs font-extrabold hover:bg-[#C9A96A] hover:text-[#070708] transition-colors"
+                      dir="ltr"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{selectedBranch.phoneDisplay}</span>
+                    </a>
+                  )}
+                </div>
               </div>
             )}
           </div>

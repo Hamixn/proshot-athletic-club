@@ -255,6 +255,12 @@ export interface BranchPaymentAccount {
   accountHolder: string;
   cardNumber: string | null;
   sheba?: string | null;
+  alternateAccounts?: Array<{
+    bankName: string;
+    accountHolder: string;
+    cardNumber: string;
+    sheba?: string | null;
+  }>;
 }
 
 const PREMIUM_FEATURES = [
@@ -342,7 +348,14 @@ export const MEMBERSHIP_PLANS: MembershipPlanTier[] = [
   ...buildBranchPlans('standard-women', STANDARD_WOMEN_FEATURES),
 ];
 
-// Single source of truth for branch card-to-card accounts (Saman Bank shared across non-Premium branches)
+const SHARED_MELLAT_ACCOUNT = {
+  bankName: 'بانک ملت',
+  accountHolder: 'بیژن پور شیروان گرائی',
+  cardNumber: '6104337828665040',
+  sheba: 'IR680120000000004376745281',
+};
+
+// Single source of truth for branch card-to-card accounts (Saman & Mellat shared across non-Premium branches)
 export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
   {
     branchSlug: 'premium',
@@ -357,6 +370,7 @@ export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
     accountHolder: 'بیژن پور شیروان گرائی',
     cardNumber: '6219861075728674',
     sheba: 'IR910560910180002193097002',
+    alternateAccounts: [SHARED_MELLAT_ACCOUNT],
   },
   {
     branchSlug: 'plus-women',
@@ -364,6 +378,7 @@ export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
     accountHolder: 'بیژن پور شیروان گرائی',
     cardNumber: '6219861075728674',
     sheba: 'IR910560910180002193097002',
+    alternateAccounts: [SHARED_MELLAT_ACCOUNT],
   },
   {
     branchSlug: 'standard-men',
@@ -371,6 +386,7 @@ export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
     accountHolder: 'بیژن پور شیروان گرائی',
     cardNumber: '6219861075728674',
     sheba: 'IR910560910180002193097002',
+    alternateAccounts: [SHARED_MELLAT_ACCOUNT],
   },
   {
     branchSlug: 'standard-women',
@@ -378,6 +394,7 @@ export const BRANCH_PAYMENT_ACCOUNTS: BranchPaymentAccount[] = [
     accountHolder: 'بیژن پور شیروان گرائی',
     cardNumber: '6219861075728674',
     sheba: 'IR910560910180002193097002',
+    alternateAccounts: [SHARED_MELLAT_ACCOUNT],
   },
 ];
 

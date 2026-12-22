@@ -563,6 +563,10 @@ for (const slug of ['plus-men', 'plus-women', 'standard-men', 'standard-women'])
   assert.strictEqual(acc?.cardNumber, '6219861075728674', `Expected verified Saman card for ${slug}`);
   assert.strictEqual(acc?.sheba, 'IR910560910180002193097002', `Expected verified Saman Sheba for ${slug}`);
   assert.strictEqual(acc?.bankName, 'بانک سامان');
+  const mellat = acc?.alternateAccounts?.[0];
+  assert.strictEqual(mellat?.bankName, 'بانک ملت', `Expected Mellat alternate account for ${slug}`);
+  assert.strictEqual(mellat?.cardNumber, '6104337828665040', `Expected verified Mellat card for ${slug}`);
+  assert.strictEqual(mellat?.sheba, 'IR680120000000004376745281', `Expected verified Mellat Sheba for ${slug}`);
 }
 
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {})).status, 401);
