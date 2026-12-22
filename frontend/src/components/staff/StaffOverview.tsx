@@ -27,7 +27,12 @@ interface ExpiringItem {
   days_remaining_persian: string;
 }
 
-export const StaffOverview: React.FC = () => {
+interface StaffOverviewProps {
+  onOpenProfile?: (memberId: number) => void;
+  onOpenRetention?: () => void;
+}
+
+export const StaffOverview: React.FC<StaffOverviewProps> = ({ onOpenProfile, onOpenRetention }) => {
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [expiring, setExpiring] = useState<ExpiringItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -123,14 +128,25 @@ export const StaffOverview: React.FC = () => {
           title="اعضای در آستانه اتمام اشتراک (۷ روز آینده)"
           subtitle={`تعداد: ${toPersianDigits(expiring.length)} نفر`}
           action={
-            <button
-              type="button"
-              onClick={loadOverview}
-              className="min-h-[40px] px-3 inline-flex items-center gap-1.5 border border-[#EDE8DF]/15 text-xs font-bold text-[#EDE8DF] hover:border-[#C9A96A] hover:text-[#C9A96A] rounded-[2px] cursor-pointer transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>بروزرسانی</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {onOpenRetention && (
+                <button
+                  type="button"
+                  onClick={onOpenRetention}
+                  className="min-h-[40px] px-3 inline-flex items-center gap-1.5 border border-[#C9A96A]/45 bg-[#C9A96A]/10 text-xs font-bold text-[#C9A96A] hover:bg-[#C9A96A] hover:text-[#070708] rounded-[2px] cursor-pointer transition-colors"
+                >
+                  <span>صف کامل پیگیری</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={loadOverview}
+                className="min-h-[40px] px-3 inline-flex items-center gap-1.5 border border-[#EDE8DF]/15 text-xs font-bold text-[#EDE8DF] hover:border-[#C9A96A] hover:text-[#C9A96A] rounded-[2px] cursor-pointer transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>بروزرسانی</span>
+              </button>
+            </div>
           }
         />
         <CardContent className="p-0 divide-y divide-[#EDE8DF]/10">
@@ -152,16 +168,27 @@ export const StaffOverview: React.FC = () => {
                     {m.branch_name} — انقضا: {m.expires_at_jalali}
                   </p>
                 </div>
-                {m.mobile && (
-                  <a
-                    href={`tel:${m.mobile}`}
-                    dir="ltr"
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#C9A96A]/15 border border-[#C9A96A]/40 text-[#C9A96A] font-mono font-bold rounded-[2px] hover:bg-[#C9A96A] hover:text-[#070708] transition-colors"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>{m.mobile}</span>
-                  </a>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {m.mobile && (
+                    <a
+                      href={`tel:${m.mobile}`}
+                      dir="ltr"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#C9A96A]/15 border border-[#C9A96A]/40 text-[#C9A96A] font-mono font-bold rounded-[2px] hover:bg-[#C9A96A] hover:text-[#070708] transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{m.mobile}</span>
+                    </a>
+                  )}
+                  {onOpenProfile && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(m.member_id)}
+                      className="min-h-[40px] inline-flex items-center px-3 py-1.5 border border-[#EDE8DF]/20 text-[#EDE8DF] font-bold rounded-[2px] hover:border-[#C9A96A] hover:text-[#C9A96A] cursor-pointer transition-colors"
+                    >
+                      پروفایل
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}

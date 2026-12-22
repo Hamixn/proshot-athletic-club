@@ -10,6 +10,8 @@ import { StaffPlanManager } from '../components/staff/StaffPlanManager';
 import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
 import { StaffRegistrationsManager } from '../components/staff/StaffRegistrationsManager';
 import { StaffOverview } from '../components/staff/StaffOverview';
+import { StaffRetention } from '../components/staff/StaffRetention';
+import { MemberProfileDrawer, FollowUpReason } from '../components/staff/MemberProfileDrawer';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -30,7 +32,12 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'overview' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [profileDrawer, setProfileDrawer] = useState<{ memberId: number | null; reason: FollowUpReason }>({
+    memberId: null,
+    reason: 'manual',
+  });
+  const [retentionRefreshKey, setRetentionRefreshKey] = useState(0);
   const [pendingRegsCount, setPendingRegsCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -320,14 +327,15 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
           <div className="space-y-6">
             <nav
               aria-label="بخش‌های پنل پذیرش"
-              className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#EDE8DF]/12"
+              className="grid grid-cols-3 sm:grid-cols-5 border-b border-[#EDE8DF]/12"
             >
               {[
                 { id: 'scanner', label: 'اسکن بارکد' },
                 { id: 'lookup', label: 'جستجوی عضو' },
                 { id: 'today', label: 'حاضرین امروز' },
                 { id: 'registrations', label: 'ثبت‌نام‌ها', badge: pendingRegsCount },
-                { id: 'overview', label: 'گزارش و پیگیری' },
+                { id: 'retention', label: 'پیگیری اعضا' },
+                { id: 'overview', label: 'گزارش آماری' },
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
@@ -364,6 +372,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 <MemberLookup
                   branchId={selectedBranchId || 1}
                   onSelectMember={handleManualCheckin}
+                  onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'manual' })}
                   loading={loading}
                 />
               )}
@@ -408,10 +417,24 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 <StaffRegistrationsManager
                   branchId={selectedBranchId || 1}
                   onPendingCountChange={setPendingRegsCount}
+                  onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'manual' })}
                 />
               )}
 
-              {activeTab === 'overview' && <StaffOverview />}
+              {activeTab === 'retention' && (
+                <StaffRetention
+                  branchId={selectedBranchId || 1}
+                  refreshKey={retentionRefreshKey}
+                  onOpenProfile={(memberId, reason) => setProfileDrawer({ memberId, reason })}
+                />
+              )}
+
+              {activeTab === 'overview' && (
+                <StaffOverview
+                  onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'expiring' })}
+                  onOpenRetention={() => setActiveTab('retention')}
+                />
+              )}
 
               {activeTab === 'plans' && (
                 <StaffPlanManager branchId={selectedBranchId || 1} />
@@ -490,6 +513,13 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
         )}
       </main>
       )}
+
+      <MemberProfileDrawer
+        memberId={profileDrawer.memberId}
+        defaultReason={profileDrawer.reason}
+        onClose={() => setProfileDrawer({ memberId: null, reason: 'manual' })}
+        onUpdated={() => setRetentionRefreshKey((k) => k + 1)}
+      />
     </div>
   );
 };

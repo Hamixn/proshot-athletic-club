@@ -616,4 +616,65 @@ assert.ok(listRes.body.data.some((b) => b.filename === snapRes.body.backup.filen
 fs.unlinkSync(BACKUPS_DIR + '/' + snapRes.body.backup.filename);
 console.log('✅ 15. Three Receptionist Accounts & Online SQLite Backups: Verified');
 
+// 16. Verify CRM Phase 1 (Member 360 Profile, Staff Notes, Follow-Up Outcomes & Daily Retention Queues)
+const r1Login = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '111222' });
+const r1Header = `Bearer ${r1Login.body.token}`;
+
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {})).status, 401);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, authHeader)).status, 403);
+const profRes = await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, r1Header);
+assert.strictEqual(profRes.status, 200);
+assert.strictEqual(profRes.body.member.id, 101);
+assert.ok(Array.isArray(profRes.body.memberships) && Array.isArray(profRes.body.checkins));
+
+const badNote = await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: '   ' }, r1Header);
+assert.strictEqual(badNote.status, 400);
+const okNote = await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: 'تمایل به تمدید ۳ ماهه دارد' }, r1Header);
+assert.strictEqual(okNote.status, 201);
+assert.strictEqual(okNote.body.note.staff_name, 'پذیرش ۱');
+
+// Seed 3 deterministic CRM test members (expiring, inactive, winback)
+const todayIso = new Date().toISOString().slice(0, 10);
+const shiftDays = (d) => new Date(new Date(todayIso).getTime() + d * 86400000).toISOString().slice(0, 10);
+db.prepare("DELETE FROM follow_ups WHERE member_id IN (SELECT id FROM members WHERE mobile_normalized IN ('+989170009901','+989170009902','+989170009903'))").run();
+db.prepare("DELETE FROM memberships WHERE member_id IN (SELECT id FROM members WHERE mobile_normalized IN ('+989170009901','+989170009902','+989170009903'))").run();
+db.prepare("DELETE FROM members WHERE mobile_normalized IN ('+989170009901','+989170009902','+989170009903')").run();
+
+const expM = Number(db.prepare("INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, is_verified) VALUES ('CRM-1','تست','انقضا','09170009901','+989170009901',1)").run().lastInsertRowid);
+const inactM = Number(db.prepare("INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, is_verified) VALUES ('CRM-2','تست','غایب','09170009902','+989170009902',1)").run().lastInsertRowid);
+const winM = Number(db.prepare("INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, is_verified) VALUES ('CRM-3','تست','منقضی','09170009903','+989170009903',1)").run().lastInsertRowid);
+
+db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, starts_at, expires_at, is_current) VALUES (?, 1, 'تست ۱', 'active', ?, ?, 1)").run(expM, shiftDays(-25), shiftDays(3));
+db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, starts_at, expires_at, is_current) VALUES (?, 1, 'تست ۲', 'active', ?, ?, 1)").run(inactM, shiftDays(-30), shiftDays(30));
+db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, starts_at, expires_at, is_current) VALUES (?, 1, 'تست ۳', 'expired', ?, ?, 1)").run(winM, shiftDays(-45), shiftDays(-10));
+
+const qExp = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header);
+assert.strictEqual(qExp.status, 200);
+assert.ok(qExp.body.items.some((i) => i.member_id === expM), 'Expiring member must appear in expiring list');
+
+const qInact = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=inactive'), {}, r1Header);
+assert.ok(qInact.body.items.some((i) => i.member_id === inactM), 'Inactive member must appear in inactive list');
+
+const qWin = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=winback'), {}, r1Header);
+assert.ok(qWin.body.items.some((i) => i.member_id === winM), 'Expired member must appear in winback list');
+
+// Snooze expiring member via follow-up outcome -> must disappear from today's list
+const fuRes = await handleApiRequest('POST', `/api/v1/staff/members/${expM}/follow-ups`, new URLSearchParams(), {
+  reason: 'expiring',
+  outcome: 'will_renew',
+  snooze_days: 3,
+}, r1Header);
+assert.strictEqual(fuRes.status, 201);
+assert.strictEqual(fuRes.body.follow_up.staff_name, 'پذیرش ۱');
+
+const qExpAfter = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header);
+assert.strictEqual(qExpAfter.body.items.some((i) => i.member_id === expM), false, 'Snoozed member must be hidden from today queue');
+
+// Clean up CRM test rows
+db.prepare('DELETE FROM member_notes WHERE id = ?').run(okNote.body.note.id);
+db.prepare('DELETE FROM follow_ups WHERE member_id IN (?, ?, ?)').run(expM, inactM, winM);
+db.prepare('DELETE FROM memberships WHERE member_id IN (?, ?, ?)').run(expM, inactM, winM);
+db.prepare('DELETE FROM members WHERE id IN (?, ?, ?)').run(expM, inactM, winM);
+console.log('✅ 16. CRM Phase 1 (Member 360 Profile, Staff Notes, Follow-Ups & Retention Queues): Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

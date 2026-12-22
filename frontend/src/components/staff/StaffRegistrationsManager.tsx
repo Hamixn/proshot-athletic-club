@@ -21,11 +21,13 @@ import { Spinner } from '../ui/Spinner';
 interface StaffRegistrationsManagerProps {
   branchId: number;
   onPendingCountChange?: (count: number) => void;
+  onOpenProfile?: (memberId: number) => void;
 }
 
 export const StaffRegistrationsManager: React.FC<StaffRegistrationsManagerProps> = ({
   branchId,
   onPendingCountChange,
+  onOpenProfile,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
   const [onlyActiveBranch, setOnlyActiveBranch] = useState(false);
@@ -199,6 +201,15 @@ export const StaffRegistrationsManager: React.FC<StaffRegistrationsManagerProps>
                     <span className="font-black text-sm text-[#EDE8DF]">
                       {reg.member_name || `عضو #${reg.member_id}`}
                     </span>
+                    {onOpenProfile && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile(reg.member_id)}
+                        className="px-2 py-0.5 text-[11px] font-bold border border-[#EDE8DF]/20 text-[#C9A96A] rounded-[2px] hover:border-[#C9A96A] cursor-pointer"
+                      >
+                        پروفایل
+                      </button>
+                    )}
                     {reg.status === 'pending' && (
                       <Badge variant="warning">
                         <Clock className="w-3 h-3 ml-1 inline" />

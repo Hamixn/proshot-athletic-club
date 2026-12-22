@@ -1911,6 +1911,339 @@ export async function handleApiRequest(
     };
   }
 
+  // ── CRM Phase 1: Member 360° Profile, Notes, Follow-Ups & Retention Call Lists ──
+  const memberProfileMatch = endpoint.match(/^\/staff\/members\/(\d+)\/profile$/);
+  if (memberProfileMatch && method === 'GET') {
+    const memberId = Number(memberProfileMatch[1]);
+    const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId) as any;
+    if (!memberRow) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const thirtyDaysAgoIso = addDaysIso(todayIso, -30);
+
+    const memberships = (db.prepare(`
+      SELECT ms.*, b.name as branch_name, b.slug as branch_slug
+      FROM memberships ms
+      LEFT JOIN branches b ON b.id = ms.branch_id
+      WHERE ms.member_id = ?
+      ORDER BY ms.is_current DESC, ms.expires_at DESC
+      LIMIT 15
+    `).all(memberId) as any[]).map((ms) => ({
+      id: ms.id,
+      branch_id: ms.branch_id,
+      branch_name: ms.branch_name || '',
+      plan_name: ms.plan_name || '',
+      status: ms.status,
+      is_current: Boolean(ms.is_current),
+      starts_at: ms.starts_at,
+      expires_at: ms.expires_at,
+      starts_at_jalali: toPersianDigits(toJalali(ms.starts_at)),
+      expires_at_jalali: toPersianDigits(toJalali(ms.expires_at)),
+    }));
+
+    const checkins = (db.prepare(`
+      SELECT a.id, a.checked_in_at, a.check_date, a.method, a.result, b.name as branch_name
+      FROM attendance a
+      LEFT JOIN branches b ON b.id = a.branch_id
+      WHERE a.member_id = ?
+      ORDER BY a.checked_in_at DESC
+      LIMIT 30
+    `).all(memberId) as any[]).map((a) => ({
+      id: a.id,
+      check_date: a.check_date,
+      date_jalali: toPersianDigits(toJalali(a.check_date)),
+      time: String(a.checked_in_at || '').slice(11, 16),
+      method: a.method,
+      result: a.result,
+      branch_name: a.branch_name || '',
+    }));
+
+    const visits30dRow = db.prepare(`
+      SELECT COUNT(*) as cnt FROM attendance WHERE member_id = ? AND check_date >= ? AND result = 'approved'
+    `).get(memberId, thirtyDaysAgoIso) as { cnt: number };
+
+    const lastVisitDate = checkins[0]?.check_date || null;
+    const daysSinceLastVisit = lastVisitDate
+      ? Math.max(0, Math.floor((new Date(todayIso).getTime() - new Date(lastVisitDate).getTime()) / (1000 * 60 * 60 * 24)))
+      : null;
+
+    const registrations = (db.prepare(`
+      SELECT r.*, b.name as branch_name
+      FROM membership_registrations r
+      LEFT JOIN branches b ON b.id = r.branch_id
+      WHERE r.member_id = ?
+      ORDER BY r.id DESC
+      LIMIT 10
+    `).all(memberId) as any[]).map((r) => formatRegistrationRow(r));
+
+    const plans = (db.prepare(`
+      SELECT id, plan_type, title, valid_month, created_at
+      FROM member_plans
+      WHERE member_id = ?
+      ORDER BY id DESC
+      LIMIT 10
+    `).all(memberId) as any[]).map((p) => ({
+      ...p,
+      created_at_jalali: toPersianDigits(toJalali(String(p.created_at || '').slice(0, 10))),
+    }));
+
+    const notes = (db.prepare(`
+      SELECT id, member_id, staff_id, staff_name, body, created_at
+      FROM member_notes
+      WHERE member_id = ?
+      ORDER BY id DESC
+      LIMIT 30
+    `).all(memberId) as any[]).map((n) => ({
+      ...n,
+      created_at_jalali: toPersianDigits(toJalali(String(n.created_at || '').slice(0, 10))),
+    }));
+
+    const followUps = (db.prepare(`
+      SELECT id, member_id, reason, outcome, next_follow_up_at, staff_id, staff_name, created_at
+      FROM follow_ups
+      WHERE member_id = ?
+      ORDER BY id DESC
+      LIMIT 30
+    `).all(memberId) as any[]).map((f) => ({
+      ...f,
+      created_at_jalali: toPersianDigits(toJalali(String(f.created_at || '').slice(0, 10))),
+      next_follow_up_jalali: f.next_follow_up_at ? toPersianDigits(toJalali(f.next_follow_up_at)) : null,
+    }));
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        member: formatMember(memberRow),
+        stats: {
+          days_since_last_visit: daysSinceLastVisit,
+          visits_30d: visits30dRow.cnt,
+          last_visit_jalali: lastVisitDate ? toPersianDigits(toJalali(lastVisitDate)) : null,
+        },
+        memberships,
+        checkins,
+        registrations,
+        plans,
+        notes,
+        follow_ups: followUps,
+      },
+    };
+  }
+
+  const memberNotesMatch = endpoint.match(/^\/staff\/members\/(\d+)\/notes$/);
+  if (memberNotesMatch && method === 'POST') {
+    const memberId = Number(memberNotesMatch[1]);
+    const memberExists = db.prepare('SELECT id FROM members WHERE id = ?').get(memberId);
+    if (!memberExists) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+    const noteBody = String(body?.body || '').trim();
+    if (!noteBody || noteBody.length > 1000) {
+      return { status: 400, body: { success: false, message: 'متن یادداشت باید بین ۱ تا ۱۰۰۰ کاراکتر باشد.' } };
+    }
+    const staffId = session?.id ?? 0;
+    const staffName = session?.staffName || 'پرسنل پذیرش';
+    const info = db.prepare(`
+      INSERT INTO member_notes (member_id, staff_id, staff_name, body)
+      VALUES (?, ?, ?, ?)
+    `).run(memberId, staffId, staffName, noteBody);
+    const created = db.prepare('SELECT * FROM member_notes WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
+    return {
+      status: 201,
+      body: {
+        success: true,
+        note: {
+          ...created,
+          created_at_jalali: toPersianDigits(toJalali(String(created.created_at || '').slice(0, 10))),
+        },
+        message: 'یادداشت ثبت شد.',
+      },
+    };
+  }
+
+  const memberFollowUpsMatch = endpoint.match(/^\/staff\/members\/(\d+)\/follow-ups$/);
+  if (memberFollowUpsMatch && method === 'POST') {
+    const memberId = Number(memberFollowUpsMatch[1]);
+    const memberExists = db.prepare('SELECT id FROM members WHERE id = ?').get(memberId);
+    if (!memberExists) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+    const allowedReasons = new Set(['expiring', 'inactive', 'winback', 'manual']);
+    const allowedOutcomes = new Set(['called', 'will_renew', 'no_answer', 'not_interested', 'renewed']);
+    const reason = allowedReasons.has(String(body?.reason || '')) ? String(body.reason) : 'manual';
+    const outcome = String(body?.outcome || '').trim();
+    if (!allowedOutcomes.has(outcome)) {
+      return { status: 400, body: { success: false, message: 'نتیجه تماس انتخاب‌شده معتبر نیست.' } };
+    }
+    let nextDate: string | null = null;
+    if (body?.next_follow_up_at) {
+      const rawNext = toLatinDigits(String(body.next_follow_up_at)).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawNext)) {
+        return { status: 400, body: { success: false, message: 'فرمت تاریخ پیگیری بعدی نامعتبر است (YYYY-MM-DD).' } };
+      }
+      nextDate = rawNext;
+    } else if (body?.snooze_days) {
+      const days = Math.min(90, Math.max(1, Math.floor(Number(body.snooze_days) || 0)));
+      if (days > 0) {
+        nextDate = addDaysIso(new Date().toISOString().slice(0, 10), days);
+      }
+    }
+
+    const staffId = session?.id ?? 0;
+    const staffName = session?.staffName || 'پرسنل پذیرش';
+    const info = db.prepare(`
+      INSERT INTO follow_ups (member_id, reason, outcome, next_follow_up_at, staff_id, staff_name)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(memberId, reason, outcome, nextDate, staffId, staffName);
+    const created = db.prepare('SELECT * FROM follow_ups WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
+    return {
+      status: 201,
+      body: {
+        success: true,
+        follow_up: {
+          ...created,
+          created_at_jalali: toPersianDigits(toJalali(String(created.created_at || '').slice(0, 10))),
+          next_follow_up_jalali: created.next_follow_up_at ? toPersianDigits(toJalali(created.next_follow_up_at)) : null,
+        },
+        message: 'نتیجه پیگیری ثبت شد.',
+      },
+    };
+  }
+
+  if (endpoint === '/staff/retention' && method === 'GET') {
+    const listParam = String(searchParams.get('list') || 'expiring');
+    const activeList: 'expiring' | 'inactive' | 'winback' =
+      listParam === 'inactive' || listParam === 'winback' ? listParam : 'expiring';
+    const branchFilter = Number(searchParams.get('branch_id') || 0) || null;
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const in7DaysIso = addDaysIso(todayIso, 7);
+    const minus14DaysIso = addDaysIso(todayIso, -14);
+    const minus30DaysIso = addDaysIso(todayIso, -30);
+    const branchClause = branchFilter ? ' AND ms.branch_id = ?' : '';
+    const notSnoozedClause = `
+      AND NOT EXISTS (
+        SELECT 1 FROM follow_ups f
+        WHERE f.member_id = m.id AND f.next_follow_up_at > ?
+      )
+    `;
+
+    const queryExpiring = (countOnly: boolean) => {
+      const select = countOnly
+        ? 'SELECT COUNT(*) as cnt'
+        : `SELECT ms.id as membership_id, ms.member_id, ms.branch_id, ms.plan_name, ms.expires_at,
+                  b.name as branch_name, m.first_name, m.last_name, m.mobile,
+                  (SELECT MAX(a.check_date) FROM attendance a WHERE a.member_id = m.id) as last_visit_date,
+                  (SELECT f.outcome FROM follow_ups f WHERE f.member_id = m.id ORDER BY f.id DESC LIMIT 1) as last_outcome`;
+      const sql = `${select}
+        FROM memberships ms
+        JOIN members m ON m.id = ms.member_id
+        LEFT JOIN branches b ON b.id = ms.branch_id
+        WHERE ms.is_current = 1 AND ms.status = 'active'
+          AND ms.expires_at >= ? AND ms.expires_at <= ?
+          ${branchClause}
+          ${notSnoozedClause}
+        ${countOnly ? '' : 'ORDER BY ms.expires_at ASC LIMIT 80'}`;
+      const params = branchFilter ? [todayIso, in7DaysIso, branchFilter, todayIso] : [todayIso, in7DaysIso, todayIso];
+      return countOnly ? (db.prepare(sql).get(...params) as { cnt: number }).cnt : (db.prepare(sql).all(...params) as any[]);
+    };
+
+    const queryInactive = (countOnly: boolean) => {
+      const select = countOnly
+        ? 'SELECT COUNT(*) as cnt'
+        : `SELECT ms.id as membership_id, ms.member_id, ms.branch_id, ms.plan_name, ms.expires_at,
+                  b.name as branch_name, m.first_name, m.last_name, m.mobile,
+                  (SELECT MAX(a.check_date) FROM attendance a WHERE a.member_id = m.id) as last_visit_date,
+                  (SELECT f.outcome FROM follow_ups f WHERE f.member_id = m.id ORDER BY f.id DESC LIMIT 1) as last_outcome`;
+      const sql = `${select}
+        FROM memberships ms
+        JOIN members m ON m.id = ms.member_id
+        LEFT JOIN branches b ON b.id = ms.branch_id
+        WHERE ms.is_current = 1 AND ms.status = 'active' AND ms.expires_at >= ?
+          AND COALESCE((SELECT MAX(a.check_date) FROM attendance a WHERE a.member_id = m.id), '1970-01-01') < ?
+          ${branchClause}
+          ${notSnoozedClause}
+        ${countOnly ? '' : 'ORDER BY last_visit_date ASC, ms.expires_at ASC LIMIT 80'}`;
+      const params = branchFilter ? [todayIso, minus14DaysIso, branchFilter, todayIso] : [todayIso, minus14DaysIso, todayIso];
+      return countOnly ? (db.prepare(sql).get(...params) as { cnt: number }).cnt : (db.prepare(sql).all(...params) as any[]);
+    };
+
+    const queryWinback = (countOnly: boolean) => {
+      const select = countOnly
+        ? 'SELECT COUNT(*) as cnt'
+        : `SELECT ms.id as membership_id, ms.member_id, ms.branch_id, ms.plan_name, ms.expires_at,
+                  b.name as branch_name, m.first_name, m.last_name, m.mobile,
+                  (SELECT MAX(a.check_date) FROM attendance a WHERE a.member_id = m.id) as last_visit_date,
+                  (SELECT f.outcome FROM follow_ups f WHERE f.member_id = m.id ORDER BY f.id DESC LIMIT 1) as last_outcome`;
+      const sql = `${select}
+        FROM memberships ms
+        JOIN members m ON m.id = ms.member_id
+        LEFT JOIN branches b ON b.id = ms.branch_id
+        WHERE ms.is_current = 1
+          AND ms.expires_at < ? AND ms.expires_at >= ?
+          AND NOT EXISTS (
+            SELECT 1 FROM memberships ms2
+            WHERE ms2.member_id = m.id AND ms2.expires_at >= ?
+          )
+          ${branchClause}
+          ${notSnoozedClause}
+        ${countOnly ? '' : 'ORDER BY ms.expires_at DESC LIMIT 80'}`;
+      const params = branchFilter
+        ? [todayIso, minus30DaysIso, todayIso, branchFilter, todayIso]
+        : [todayIso, minus30DaysIso, todayIso, todayIso];
+      return countOnly ? (db.prepare(sql).get(...params) as { cnt: number }).cnt : (db.prepare(sql).all(...params) as any[]);
+    };
+
+    const counts = {
+      expiring: queryExpiring(true) as number,
+      inactive: queryInactive(true) as number,
+      winback: queryWinback(true) as number,
+    };
+
+    const rawItems = (
+      activeList === 'expiring'
+        ? queryExpiring(false)
+        : activeList === 'inactive'
+          ? queryInactive(false)
+          : queryWinback(false)
+    ) as any[];
+
+    const todayMs = new Date(todayIso).getTime();
+    const items = rawItems.map((r) => {
+      const expDays = Math.ceil((new Date(r.expires_at).getTime() - todayMs) / (1000 * 60 * 60 * 24));
+      const daysSinceVisit = r.last_visit_date
+        ? Math.max(0, Math.floor((todayMs - new Date(r.last_visit_date).getTime()) / (1000 * 60 * 60 * 24)))
+        : null;
+      return {
+        member_id: r.member_id,
+        membership_id: r.membership_id,
+        full_name: `${String(r.first_name || '').trim()} ${String(r.last_name || '').trim()}`.trim() || `عضو #${r.member_id}`,
+        mobile: r.mobile || '',
+        branch_id: r.branch_id,
+        branch_name: r.branch_name || '',
+        plan_name: r.plan_name || '',
+        expires_at: r.expires_at,
+        expires_at_jalali: toPersianDigits(toJalali(r.expires_at)),
+        days_until_expiry: expDays,
+        days_since_last_visit: daysSinceVisit,
+        last_visit_jalali: r.last_visit_date ? toPersianDigits(toJalali(r.last_visit_date)) : null,
+        last_outcome: r.last_outcome || null,
+      };
+    });
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        list: activeList,
+        counts,
+        items,
+      },
+    };
+  }
+
   // ── Staff Accounts & SQLite Backups ──
   if (endpoint === '/staff/accounts' && method === 'GET') {
     const rows = db.prepare(`

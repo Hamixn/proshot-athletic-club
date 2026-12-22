@@ -8,12 +8,14 @@ import { Member } from '../../types/member';
 interface MemberLookupProps {
   branchId: number;
   onSelectMember: (memberId: number) => Promise<void>;
+  onOpenProfile?: (memberId: number) => void;
   loading: boolean;
 }
 
 export const MemberLookup: React.FC<MemberLookupProps> = ({
   branchId,
   onSelectMember,
+  onOpenProfile,
   loading,
 }) => {
   const [query, setQuery] = useState('');
@@ -101,15 +103,26 @@ export const MemberLookup: React.FC<MemberLookupProps> = ({
                 </div>
               </div>
 
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => handleSelectMember(m.id)}
-                loading={loading && submittingMemberId === m.id}
-                disabled={loading && submittingMemberId !== m.id}
-              >
-                ثبت ورود
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenProfile && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenProfile(m.id)}
+                  >
+                    پروفایل
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleSelectMember(m.id)}
+                  loading={loading && submittingMemberId === m.id}
+                  disabled={loading && submittingMemberId !== m.id}
+                >
+                  ثبت ورود
+                </Button>
+              </div>
             </div>
           ))}
         </div>

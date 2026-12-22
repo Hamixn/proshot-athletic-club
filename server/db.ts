@@ -109,6 +109,8 @@ export const SCHEMA_TABLES = [
   'career_applications',
   'membership_registrations',
   'staff_users',
+  'member_notes',
+  'follow_ups',
 ] as const;
 
 export function initDatabase(): void {
@@ -363,6 +365,28 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- 19. CRM Member Notes
+    CREATE TABLE IF NOT EXISTS member_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      staff_id INTEGER NOT NULL,
+      staff_name TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- 20. CRM Follow-Up Call Outcomes
+    CREATE TABLE IF NOT EXISTS follow_ups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      reason TEXT NOT NULL DEFAULT 'manual',
+      outcome TEXT NOT NULL,
+      next_follow_up_at TEXT DEFAULT NULL,
+      staff_id INTEGER NOT NULL,
+      staff_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     -- Essential Performance Indexes
     CREATE INDEX IF NOT EXISTS idx_members_mobile ON members(mobile_normalized);
     CREATE INDEX IF NOT EXISTS idx_memberships_member ON memberships(member_id, is_current);
@@ -374,6 +398,8 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_careers_created ON career_applications(created_at);
     CREATE INDEX IF NOT EXISTS idx_reg_member_created ON membership_registrations(member_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_reg_status_created ON membership_registrations(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_notes_member ON member_notes(member_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_followups_member ON follow_ups(member_id, created_at);
   `);
 
   // Idempotent column migrations for existing databases
