@@ -13,13 +13,14 @@ import {
 } from '../components/motion/Motion';
 import { BrandLogo, resolveAssetPath } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
-import { ArrowUpLeft, ChevronLeft, Phone, MapPin, Menu, X } from 'lucide-react';
+import { ArrowUpLeft, ChevronLeft, Phone, MapPin, Menu, X, Sparkles } from 'lucide-react';
 import { BranchReceptionModal } from '../components/landing/BranchReceptionModal';
 import { CareersSection } from '../components/landing/CareersSection';
+import { InteractivePricingExplorer } from '../components/pricing/InteractivePricingExplorer';
 
 export interface LandingPageProps {
   onNavigate: (
-    view: 'landing' | 'member' | 'staff',
+    view: 'landing' | 'member' | 'staff' | 'festival',
     branchSlug?: string,
     memberTab?: 'pass' | 'register' | 'plans' | 'feedback'
   ) => void;
@@ -119,6 +120,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <a href="#careers" className="hover:text-[#C9A96A] transition-colors">
                 همکاری و استخدام
               </a>
+              <button
+                type="button"
+                onClick={() => onNavigate('festival', 'plus-women')}
+                className="inline-flex items-center gap-1 text-[#C9A96A] hover:text-[#F2EFE9] transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>جشنواره ۳ ماهه</span>
+              </button>
             </nav>
 
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
@@ -199,6 +208,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>فرصت‌های شغلی و استخدام</span>
                 <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
               </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('festival', 'plus-women');
+                }}
+                className="w-full min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#C9A96A] font-black flex items-center justify-between cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4" />
+                  <span>جشنواره ۳ ماهه شعب پروشات</span>
+                </span>
+                <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
+              </button>
               <a
                 href="#contact"
                 onClick={() => setMobileMenuOpen(false)}
@@ -754,6 +777,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </Button>
                 </div>
               </div>
+            </div>
+
+            {/* Interactive Transparent Pricing Explorer for Selected Branch */}
+            <div className="mt-6 sm:mt-8">
+              <InteractivePricingExplorer
+                key={`pricing-${selectedBranch.slug}`}
+                branchSlug={selectedBranch.slug}
+                onOpenFestival={(slug) => onNavigate('festival', slug || 'plus-women')}
+              />
             </div>
           </div>
         </section>

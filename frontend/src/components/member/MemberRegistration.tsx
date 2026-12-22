@@ -18,9 +18,14 @@ import {
   BRANCH_PAYMENT_ACCOUNTS,
   MembershipPlanTier,
   BranchPaymentAccount,
+  BranchSlug,
+  ComputedPriceCell,
+  getBranchPricingMatrix,
+  getPlanById,
   formatToman,
   formatCardNumber,
 } from '../../data/plans';
+import { InteractivePricingExplorer } from '../pricing/InteractivePricingExplorer';
 import { Member, MembershipRegistration } from '../../types/member';
 import { toPersianDigits, toLatinDigits } from '../../lib/jalali';
 import { Card } from '../ui/Card';
@@ -84,7 +89,9 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
   const [plans, setPlans] = useState<MembershipPlanTier[]>(MEMBERSHIP_PLANS);
   const [accounts, setAccounts] = useState<BranchPaymentAccount[]>(BRANCH_PAYMENT_ACCOUNTS);
   const [selectedBranchSlug, setSelectedBranchSlug] = useState<string>(defaultSlug);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(`${defaultSlug}-3m`);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(() =>
+    getBranchPricingMatrix(defaultSlug) ? `${defaultSlug}-public-16-3m` : `${defaultSlug}-3m`
+  );
   const [registrations, setRegistrations] = useState<MembershipRegistration[]>([]);
   const [loadingInit, setLoadingInit] = useState(true);
 
@@ -142,16 +149,40 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
   }, []);
 
   const branchPlans = plans.filter((p) => p.branchSlug === selectedBranchSlug);
-  const selectedPlan = branchPlans.find((p) => p.id === selectedPlanId) || branchPlans[0];
+  const hasMatrix = Boolean(getBranchPricingMatrix(selectedBranchSlug));
+  const selectedPlan =
+    branchPlans.find((p) => p.id === selectedPlanId) ||
+    getPlanById(selectedPlanId) ||
+    branchPlans[0];
   const selectedBranch = SHIRAZ_BRANCHES.find((b) => b.slug === selectedBranchSlug) || SHIRAZ_BRANCHES[0];
   const paymentAccount = accounts.find((a) => a.branchSlug === selectedBranchSlug);
 
+  useEffect(() => {
+    if (selectedPlan?.priceToman && !amountInput) {
+      setAmountInput(String(selectedPlan.priceToman));
+    }
+  }, [selectedPlan?.id]);
+
   const handleBranchChange = (slug: string) => {
     setSelectedBranchSlug(slug);
+    if (getBranchPricingMatrix(slug)) {
+      const defaultId = `${slug}-public-16-3m`;
+      const p = getPlanById(defaultId);
+      setSelectedPlanId(defaultId);
+      setAmountInput(p?.priceToman ? String(p.priceToman) : '');
+      setError(null);
+      return;
+    }
     const matching = plans.filter((p) => p.branchSlug === slug);
     const preferred = matching.find((p) => p.durationDays === 90) || matching[0];
     if (preferred) setSelectedPlanId(preferred.id);
     setAmountInput(preferred?.priceToman ? String(preferred.priceToman) : '');
+    setError(null);
+  };
+
+  const handleSelectMatrixCell = (cell: ComputedPriceCell) => {
+    setSelectedPlanId(cell.id);
+    setAmountInput(String(cell.finalToman));
     setError(null);
   };
 
@@ -336,49 +367,59 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3">
-            {branchPlans.map((plan) => {
-              const active = selectedPlan?.id === plan.id;
-              const hasPrice = typeof plan.priceToman === 'number' && plan.priceToman > 0;
-              return (
-                <button
-                  key={plan.id}
-                  type="button"
-                  onClick={() => handlePlanChange(plan)}
-                  className={`w-full p-4 sm:p-5 text-right rounded-[2px] border transition-colors cursor-pointer space-y-2.5 ${
-                    active
-                      ? 'border-[#C9A96A] bg-[#141310]'
-                      : 'border-[#EDE8DF]/12 bg-[#0D0D10] hover:border-[#EDE8DF]/30'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm sm:text-base font-black text-[#EDE8DF]">
-                        {plan.title}
+          {hasMatrix ? (
+            <InteractivePricingExplorer
+              key={`reg-matrix-${selectedBranchSlug}`}
+              branchSlug={selectedBranchSlug as BranchSlug}
+              selectedPlanId={selectedPlanId}
+              onSelectCell={handleSelectMatrixCell}
+              compact={true}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {branchPlans.map((plan) => {
+                const active = selectedPlan?.id === plan.id;
+                const hasPrice = typeof plan.priceToman === 'number' && plan.priceToman > 0;
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => handlePlanChange(plan)}
+                    className={`w-full p-4 sm:p-5 text-right rounded-[2px] border transition-colors cursor-pointer space-y-2.5 ${
+                      active
+                        ? 'border-[#C9A96A] bg-[#141310]'
+                        : 'border-[#EDE8DF]/12 bg-[#0D0D10] hover:border-[#EDE8DF]/30'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm sm:text-base font-black text-[#EDE8DF]">
+                          {plan.title}
+                        </span>
+                        {plan.badge && <Badge variant="gold">{plan.badge}</Badge>}
+                      </div>
+                      <span
+                        className={`text-xs sm:text-sm font-black ${
+                          hasPrice ? 'text-[#C9A96A]' : 'text-[#8A857B] bg-[#1A1A1F] px-2.5 py-1 rounded-[2px] border border-[#EDE8DF]/10'
+                        }`}
+                      >
+                        {formatToman(plan.priceToman)}
                       </span>
-                      {plan.badge && <Badge variant="gold">{plan.badge}</Badge>}
                     </div>
-                    <span
-                      className={`text-xs sm:text-sm font-black ${
-                        hasPrice ? 'text-[#C9A96A]' : 'text-[#8A857B] bg-[#1A1A1F] px-2.5 py-1 rounded-[2px] border border-[#EDE8DF]/10'
-                      }`}
-                    >
-                      {formatToman(plan.priceToman)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#8A857B]">{plan.sessionsLabel}</p>
-                  <ul className="space-y-1 pt-1 border-t border-[#EDE8DF]/[0.08]">
-                    {plan.features.map((f, i) => (
-                      <li key={i} className="text-[11px] text-[#EDE8DF]/80 flex items-center gap-2">
-                        <span className="w-1 h-1 rounded-full bg-[#C9A96A] shrink-0" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </button>
-              );
-            })}
-          </div>
+                    <p className="text-[11px] text-[#8A857B]">{plan.sessionsLabel}</p>
+                    <ul className="space-y-1 pt-1 border-t border-[#EDE8DF]/[0.08]">
+                      {plan.features.map((f, i) => (
+                        <li key={i} className="text-[11px] text-[#EDE8DF]/80 flex items-center gap-2">
+                          <span className="w-1 h-1 rounded-full bg-[#C9A96A] shrink-0" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </Card>
 
         {/* Step 3: Card-to-Card Account Details */}

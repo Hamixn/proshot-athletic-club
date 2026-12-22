@@ -4,13 +4,15 @@ import { RTLProvider } from '../components/layout/RTLProvider';
 import { LandingPage } from '../pages/LandingPage';
 import { MemberPortal } from '../pages/MemberPortal';
 import { StaffCheckin } from '../pages/StaffCheckin';
+import { FestivalLandingPage } from '../pages/FestivalLandingPage';
 import '../styles/global.css';
 
-type ViewMode = 'landing' | 'member' | 'staff';
+type ViewMode = 'landing' | 'member' | 'staff' | 'festival';
 type MemberPortalTab = 'pass' | 'register' | 'plans' | 'feedback';
 
 function parseHashState(): { view: ViewMode; tab: MemberPortalTab } {
   const raw = window.location.hash;
+  if (raw === '#/festival' || raw === '#festival') return { view: 'festival', tab: 'pass' };
   if (raw === '#/register' || raw === '#register') return { view: 'member', tab: 'register' };
   if (raw === '#/member' || raw === '#member') return { view: 'member', tab: 'pass' };
   if (raw === '#/staff' || raw === '#staff') return { view: 'staff', tab: 'pass' };
@@ -120,6 +122,14 @@ const ProshotWebsiteApp: React.FC = () => {
       {view === 'staff' && (
         <StaffCheckin
           key={`staff-${portalKey}`}
+          onBackToSite={() => handleNavigate('landing')}
+        />
+      )}
+
+      {view === 'festival' && (
+        <FestivalLandingPage
+          key={`festival-${portalKey}`}
+          initialBranchSlug={branchSlug}
           onBackToSite={() => handleNavigate('landing')}
         />
       )}

@@ -677,4 +677,55 @@ db.prepare('DELETE FROM memberships WHERE member_id IN (?, ?, ?)').run(expM, ina
 db.prepare('DELETE FROM members WHERE id IN (?, ?, ?)').run(expM, inactM, winM);
 console.log('✅ 16. CRM Phase 1 (Member 360 Profile, Staff Notes, Follow-Ups & Retention Queues): Verified');
 
+// 17. Verify All 48 Plus-Women Pricing Matrix Cells & Festival Eligibility Rules
+import { computePriceCell, isFestivalEligible, getPlanById, PROSHOT_FESTIVAL_CONFIG } from '../frontend/src/data/plans.ts';
+
+const expectedPlusWomen = {
+  public: {
+    8:  { 1: 4800000,  2: 9120000,  3: 12960000, 6: 24480000 },
+    12: { 1: 5500000,  2: 10450000, 3: 14850000, 6: 28050000 },
+    16: { 1: 6000000,  2: 11400000, 3: 16200000, 6: 30600000 },
+    26: { 1: 7000000,  2: 13300000, 3: 18900000, 6: 35700000 },
+  },
+  private: {
+    8:  { 1: 6500000,  2: 12350000, 3: 17550000, 6: 33150000 },
+    12: { 1: 7500000,  2: 14250000, 3: 20250000, 6: 38250000 },
+    16: { 1: 8500000,  2: 16150000, 3: 22950000, 6: 43350000 },
+    26: { 1: 9500000,  2: 18050000, 3: 25650000, 6: 48450000 },
+  },
+  vip: {
+    8:  { 1: 10000000, 2: 19000000, 3: 27000000, 6: 51000000 },
+    12: { 1: 11000000, 2: 20900000, 3: 29700000, 6: 56100000 },
+    16: { 1: 11500000, 2: 21850000, 3: 31050000, 6: 58650000 },
+    26: { 1: 13000000, 2: 24700000, 3: 35100000, 6: 66300000 },
+  },
+};
+
+let checkedCells = 0;
+for (const tier of ['public', 'private', 'vip']) {
+  for (const sessions of [8, 12, 16, 26]) {
+    for (const months of [1, 2, 3, 6]) {
+      const cell = computePriceCell('plus-women', tier, sessions, months);
+      assert.ok(cell, `Missing cell for ${tier}/${sessions}/${months}`);
+      assert.strictEqual(cell.finalToman, expectedPlusWomen[tier][sessions][months], `Mismatch at ${tier}/${sessions}/${months}`);
+      const expectedPlan = getPlanById(cell.id);
+      assert.strictEqual(expectedPlan?.priceToman, cell.finalToman, `getPlanById mismatch for ${cell.id}`);
+      checkedCells++;
+    }
+  }
+}
+assert.strictEqual(checkedCells, 48, 'All 48 plus-women cells must be verified');
+
+// Festival rules: NEVER premium; ONLY 3-month 16 & 26 sessions for the 4 non-premium branches
+assert.strictEqual(PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes('premium'), false);
+for (const slug of ['premium', 'plus-women', 'plus-men', 'standard-men', 'standard-women']) {
+  for (const months of [1, 2, 3, 6]) {
+    for (const sessions of [8, 12, 16, 26]) {
+      const expected = slug !== 'premium' && months === 3 && (sessions === 16 || sessions === 26);
+      assert.strictEqual(isFestivalEligible(slug, months, sessions), expected, `Festival rule wrong for ${slug}/${months}/${sessions}`);
+    }
+  }
+}
+console.log('✅ 17. Plus-Women 48-Cell Pricing Matrix & 3-Month Festival Eligibility Rules: Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');
