@@ -124,7 +124,12 @@ export const MemberRegistration: React.FC<MemberRegistrationProps> = ({
       ]);
       if (Array.isArray(catRes?.plans) && catRes.plans.length > 0) setPlans(catRes.plans);
       if (Array.isArray(catRes?.payment_accounts) && catRes.payment_accounts.length > 0) {
-        setAccounts(catRes.payment_accounts);
+        setAccounts(
+          catRes.payment_accounts.map((acc: BranchPaymentAccount) => {
+            const local = BRANCH_PAYMENT_ACCOUNTS.find((l) => l.branchSlug === acc.branchSlug);
+            return acc.alternateAccounts?.length ? acc : { ...acc, alternateAccounts: local?.alternateAccounts };
+          })
+        );
       }
       setRegistrations(regRes?.registrations || []);
     } catch (err: any) {
