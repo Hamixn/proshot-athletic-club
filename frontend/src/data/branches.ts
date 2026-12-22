@@ -85,12 +85,13 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phone: '07138440112',
     phoneDisplay: '۰۷۱-۳۸۴۴۰۱۱۲',
     mapQuery: 'شیراز بلوار قدوسی شرقی مجتمع سلطانیه باشگاه پروشات بانوان',
-    image: 'img/studio-lady.jpg',
-    secondaryImage: 'img/spa-recovery.jpg',
+    image: 'img/plus-women.jpg',
+    secondaryImage: 'img/plus-women-reception.jpg',
     gallery: [
-      'img/studio-lady.jpg',
-      'img/spa-recovery.jpg',
-      'img/proshot-kitchen.jpg',
+      'img/plus-women.jpg',
+      'img/plus-women-reception.jpg',
+      'img/plus-women-technogym.jpg',
+      'img/plus-women-lockers.jpg',
     ],
     facilities: [
       'سالن اختصاصی بدنسازی و دستگاه‌های فرم‌دهی ویژه بانوان',
