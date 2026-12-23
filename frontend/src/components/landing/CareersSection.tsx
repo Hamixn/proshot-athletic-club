@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
-import { Briefcase, ChevronDown, User, Phone, CheckCircle2, AlertCircle, Building2, Award } from 'lucide-react';
+import { Briefcase, ChevronDown, User, Phone, CheckCircle2, AlertCircle, Building2, Award, MapPin, Clock, ShieldCheck } from 'lucide-react';
 import { SHIRAZ_BRANCHES } from '../../data/branches';
 import { api } from '../../lib/api';
 import { isValidIranianMobile } from '../../lib/phone';
 import { toPersianDigits } from '../../lib/jalali';
 
+const CRM_ROLE_TITLE = 'مسئول ارتباط با مشتریان و کارشناس CRM';
+
 const CAREER_ROLES = [
+  CRM_ROLE_TITLE,
   'مربی فیتنس و بدنسازی تخصصی (آقایان / بانوان)',
   'مربی تمرینات اختصاصی و حرکات اصلاحی (Personal Trainer)',
   'کادر پذیرش، روابط عمومی و پذیرایی VIP',
@@ -98,6 +101,69 @@ export const CareersSection: React.FC = () => {
           </p>
         </div>
 
+        {/* Featured Open Position: CRM Specialist */}
+        <div className="mb-8 p-5 sm:p-7 bg-gradient-to-br from-[#14130F] via-[#0F0F12] to-[#0C0C0E] border border-[#C9A96A]/45 rounded-[3px] space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#F2EFE9]/10">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[#C9A96A] text-[#070708] text-[10px] font-black rounded-[2px]">
+                جذب فوری · با آموزش
+              </span>
+              <h3 className="text-lg sm:text-2xl font-black text-[#F2EFE9]">
+                {CRM_ROLE_TITLE}
+              </h3>
+              <p className="text-xs text-[#8A857B]">
+                بخش‌های تخصصی کار با سیستم و نرم‌افزار توسط خود مجموعه آموزش داده می‌شود.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRole(CRM_ROLE_TITLE);
+                setBranchSlug('premium');
+                setSuccess(false);
+                document.getElementById('careers-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="min-h-[44px] px-4 py-2.5 bg-[#C9A96A] hover:bg-[#d8bb7f] text-[#070708] text-xs font-black rounded-[2px] transition-colors cursor-pointer shrink-0"
+            >
+              ثبت درخواست برای این موقعیت
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-2">
+              <span className="font-black text-[#C9A96A] block">ویژگی‌ها و مهارت‌های مورد نیاز:</span>
+              <ul className="space-y-1.5 text-[#F2EFE9]/90 leading-relaxed">
+                {[
+                  'روابط عمومی و مهارت ارتباطی قوی',
+                  'فن بیان بالا و توانمندی در صحبت و پیگیری با اعضا',
+                  'آشنایی پایه با کامپیوتر (آموزش تخصصی CRM داده می‌شود)',
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#C9A96A] shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2.5 text-[#F2EFE9]/90">
+              <span className="font-black text-[#C9A96A] block">شرایط همکاری:</span>
+              <div className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 text-[#C9A96A] shrink-0 mt-0.5" />
+                <span>دفتر اداری باشگاه (فضای مجزا از سالن اصلی) — شعبه سروناز</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <Clock className="w-4 h-4 text-[#C9A96A] shrink-0 mt-0.5" />
+                <span>ساعت کاری: حدود ۷:۳۰ صبح تا ۱۸:۳۰ عصر</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#C9A96A] shrink-0 mt-0.5" />
+                <span>حقوق توافقی + بیمه و مزایا</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Success Banner */}
         {success ? (
           <div className="p-6 sm:p-10 bg-[#0F120E] border border-[#4ADE80]/30 text-center space-y-4">
@@ -143,7 +209,7 @@ export const CareersSection: React.FC = () => {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} noValidate className="bg-[#0E0E12] border border-[#F2EFE9]/12 p-5 sm:p-9 space-y-6">
+          <form id="careers-form" onSubmit={handleSubmit} noValidate className="bg-[#0E0E12] border border-[#F2EFE9]/12 p-5 sm:p-9 space-y-6 scroll-mt-24">
             {error && (
               <div role="alert" className="p-3.5 bg-[#1F0E0E] border border-[#EF4444]/40 text-[#EF4444] text-xs font-bold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
