@@ -11,6 +11,7 @@ import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
 import { StaffRegistrationsManager } from '../components/staff/StaffRegistrationsManager';
 import { StaffOverview } from '../components/staff/StaffOverview';
 import { StaffRetention } from '../components/staff/StaffRetention';
+import { StaffAccountsManager } from '../components/staff/StaffAccountsManager';
 import { MemberProfileDrawer, FollowUpReason } from '../components/staff/MemberProfileDrawer';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
@@ -27,12 +28,13 @@ interface StaffCheckinProps {
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [staffAuthed, setStaffAuthed] = useState<boolean>(() => Boolean(api.getStaffToken()));
   const [staffDisplayName, setStaffDisplayName] = useState<string>('');
+  const [staffRole, setStaffRole] = useState<'admin' | 'receptionist'>('receptionist');
   const [staffPin, setStaffPin] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts'>('scanner');
   const [profileDrawer, setProfileDrawer] = useState<{ memberId: number | null; reason: FollowUpReason }>({
     memberId: null,
     reason: 'manual',
@@ -49,14 +51,16 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
   useEffect(() => {
     if (!staffAuthed) return;
-    api.get<{ success: boolean; display_name?: string }>('/auth/staff-me')
+    api.get<{ success: boolean; display_name?: string; staff_role?: 'admin' | 'receptionist' }>('/auth/staff-me')
       .then((res) => {
         if (res?.display_name) setStaffDisplayName(res.display_name);
+        if (res?.staff_role) setStaffRole(res.staff_role);
       })
       .catch(() => {
         api.setStaffToken(null);
         setStaffAuthed(false);
         setStaffDisplayName('');
+        setStaffRole('receptionist');
       });
     api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
       .then((res) => {
@@ -92,13 +96,14 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     }
     setAuthLoading(true);
     try {
-      const res = await api.post<{ success: boolean; token: string; display_name?: string }>('/auth/staff-login', {
+      const res = await api.post<{ success: boolean; token: string; display_name?: string; staff_role?: 'admin' | 'receptionist' }>('/auth/staff-login', {
         pin: staffPin.trim(),
       });
       if (res.token) {
         api.setStaffToken(res.token);
         setStaffPin('');
         if (res.display_name) setStaffDisplayName(res.display_name);
+        if (res.staff_role) setStaffRole(res.staff_role);
         setStaffAuthed(true);
       }
     } catch (err: any) {
@@ -112,6 +117,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     api.setStaffToken(null);
     setStaffAuthed(false);
     setStaffDisplayName('');
+    setStaffRole('receptionist');
+    setActiveTab('scanner');
     setResult(null);
     setError(null);
   };
@@ -339,6 +346,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
+                ...(staffRole === 'admin' ? [{ id: 'accounts', label: 'کدهای ورود' }] : []),
               ].map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -434,6 +442,10 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                   onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'expiring' })}
                   onOpenRetention={() => setActiveTab('retention')}
                 />
+              )}
+
+              {activeTab === 'accounts' && staffRole === 'admin' && (
+                <StaffAccountsManager />
               )}
 
               {activeTab === 'plans' && (

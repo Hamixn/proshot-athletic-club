@@ -6,6 +6,7 @@ import {
   initDatabase,
   RECEIPTS_DIR,
   BACKUPS_DIR,
+  hashStaffPin,
   verifyStaffPin,
   createDatabaseBackup,
   listDatabaseBackups,
@@ -45,18 +46,20 @@ export interface SessionPayload {
   role: 'member' | 'staff';
   staffName?: string;
   staffRole?: 'admin' | 'receptionist';
+  sessionVersion?: number;
 }
 
 export function signSessionToken(
   subjectId: number,
   role: 'member' | 'staff' = 'member',
-  staffMeta?: { staffName?: string; staffRole?: 'admin' | 'receptionist' }
+  staffMeta?: { staffName?: string; staffRole?: 'admin' | 'receptionist'; sessionVersion?: number }
 ): string {
   const payload = JSON.stringify({
     mid: subjectId,
     role,
     ...(staffMeta?.staffName ? { sname: staffMeta.staffName } : {}),
     ...(staffMeta?.staffRole ? { srole: staffMeta.staffRole } : {}),
+    ...(typeof staffMeta?.sessionVersion === 'number' ? { sv: staffMeta.sessionVersion } : {}),
     iat: Math.floor(Date.now() / 1000),
   });
   const b64 = Buffer.from(payload).toString('base64url');
@@ -85,6 +88,7 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
       role,
       ...(typeof parsed.sname === 'string' ? { staffName: parsed.sname } : {}),
       ...(parsed.srole === 'admin' || parsed.srole === 'receptionist' ? { staffRole: parsed.srole } : {}),
+      ...(typeof parsed.sv === 'number' ? { sessionVersion: parsed.sv } : {}),
     };
   } catch {
     return null;
@@ -413,6 +417,15 @@ export async function handleApiRequest(
     if (session.role !== 'staff') {
       return { status: 403, body: { success: false, message: 'این بخش صرفاً ویژه پرسنل پذیرش باشگاه است.' } };
     }
+    // Enforce immediate session revocation when a staff account is disabled or its PIN is rotated
+    if (session.id > 0) {
+      const liveStaff = db.prepare('SELECT is_active, session_version FROM staff_users WHERE id = ?').get(session.id) as
+        | { is_active: number; session_version: number }
+        | undefined;
+      if (!liveStaff || !liveStaff.is_active || (session.sessionVersion ?? 1) !== liveStaff.session_version) {
+        return { status: 401, body: { success: false, message: 'نشست شما لغو شده یا کد ورود تغییر کرده است. لطفاً دوباره وارد شوید.' } };
+      }
+    }
   }
 
   // ── 1. Auth Endpoints ──
@@ -443,9 +456,9 @@ export async function handleApiRequest(
     // Individual receptionist accounts (PIN-only or username+PIN)
     const candidates = (
       username
-        ? db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role FROM staff_users WHERE username = ? AND is_active = 1').all(username)
-        : db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role FROM staff_users WHERE is_active = 1').all()
-    ) as Array<{ id: number; username: string; display_name: string; pin_hash: string; branch_slug: string | null; role: string }>;
+        ? db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role, session_version FROM staff_users WHERE username = ? AND is_active = 1').all(username)
+        : db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role, session_version FROM staff_users WHERE is_active = 1').all()
+    ) as Array<{ id: number; username: string; display_name: string; pin_hash: string; branch_slug: string | null; role: string; session_version: number }>;
 
     const matched = candidates.find((u) => verifyStaffPin(pin, u.pin_hash));
     if (!matched) {
@@ -462,6 +475,7 @@ export async function handleApiRequest(
     const staffToken = signSessionToken(matched.id, 'staff', {
       staffName: matched.display_name,
       staffRole,
+      sessionVersion: matched.session_version ?? 1,
     });
     return {
       status: 200,
@@ -2246,12 +2260,128 @@ export async function handleApiRequest(
 
   // ── Staff Accounts & SQLite Backups ──
   if (endpoint === '/staff/accounts' && method === 'GET') {
-    const rows = db.prepare(`
+    if (session?.staffRole !== 'admin') {
+      return { status: 403, body: { success: false, message: 'مدیریت کدهای ورود فقط برای مدیر کل فعال است.' } };
+    }
+    const rows = (db.prepare(`
       SELECT id, username, display_name, branch_slug, role, is_active, last_login_at, created_at
       FROM staff_users
       ORDER BY id ASC
-    `).all();
+    `).all() as any[]).map((r) => ({
+      ...r,
+      last_login_jalali: r.last_login_at ? toPersianDigits(toJalali(String(r.last_login_at).slice(0, 10))) : null,
+    }));
     return { status: 200, body: { success: true, data: rows } };
+  }
+
+  if (endpoint === '/staff/accounts' && method === 'POST') {
+    if (session?.staffRole !== 'admin') {
+      return { status: 403, body: { success: false, message: 'ایجاد کاربر جدید فقط برای مدیر کل مجاز است.' } };
+    }
+    const displayName = String(body?.display_name || '').trim();
+    const rawPin = toLatinDigits(String(body?.pin || '')).trim();
+    if (displayName.length < 2 || !/^\d{4,12}$/.test(rawPin)) {
+      return { status: 400, body: { success: false, message: 'نام همکار (حداقل ۲ کاراکتر) و کد عددی ۴ تا ۱۲ رقمی الزامی است.' } };
+    }
+    if (safeEqual(rawPin, STAFF_PIN)) {
+      return { status: 400, body: { success: false, message: 'این کد با رمز مدیر کل یکسان است. کد دیگری انتخاب کنید.' } };
+    }
+    const allStaff = db.prepare('SELECT id, pin_hash FROM staff_users').all() as Array<{ id: number; pin_hash: string }>;
+    if (allStaff.some((u) => verifyStaffPin(rawPin, u.pin_hash))) {
+      return { status: 409, body: { success: false, message: 'این کد قبلاً برای همکار دیگری ثبت شده است.' } };
+    }
+    const uname = `staff_${Date.now().toString(36)}`;
+    const info = db.prepare(`
+      INSERT INTO staff_users (username, display_name, pin_hash, role, is_active, session_version)
+      VALUES (?, ?, ?, 'receptionist', 1, 1)
+    `).run(uname, displayName, hashStaffPin(rawPin));
+    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_account_create', 'staff_user', ?, ?)`).run(
+      session?.id ?? 0,
+      Number(info.lastInsertRowid),
+      displayName
+    );
+    return {
+      status: 201,
+      body: {
+        success: true,
+        account: db.prepare('SELECT id, username, display_name, branch_slug, role, is_active, last_login_at, created_at FROM staff_users WHERE id = ?').get(Number(info.lastInsertRowid)),
+        message: `کد ورود برای ${displayName} با موفقیت ایجاد شد.`,
+      },
+    };
+  }
+
+  const toggleStaffMatch = endpoint.match(/^\/staff\/accounts\/(\d+)\/toggle$/);
+  if (toggleStaffMatch && method === 'POST') {
+    if (session?.staffRole !== 'admin') {
+      return { status: 403, body: { success: false, message: 'تغییر وضعیت پرسنل فقط برای مدیر کل مجاز است.' } };
+    }
+    const staffId = Number(toggleStaffMatch[1]);
+    const existing = db.prepare('SELECT id, display_name, is_active FROM staff_users WHERE id = ?').get(staffId) as
+      | { id: number; display_name: string; is_active: number }
+      | undefined;
+    if (!existing) {
+      return { status: 404, body: { success: false, message: 'حساب پرسنل مورد نظر یافت نشد.' } };
+    }
+    const nextActive = typeof body?.is_active === 'boolean' ? (body.is_active ? 1 : 0) : existing.is_active ? 0 : 1;
+    // Bump session_version so any active session is terminated immediately on disable
+    db.prepare('UPDATE staff_users SET is_active = ?, session_version = session_version + 1 WHERE id = ?').run(nextActive, staffId);
+    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, ?, 'staff_user', ?, ?)`).run(
+      session?.id ?? 0,
+      nextActive ? 'staff_account_enable' : 'staff_account_disable',
+      staffId,
+      existing.display_name
+    );
+    return {
+      status: 200,
+      body: {
+        success: true,
+        is_active: nextActive,
+        message: nextActive
+          ? `کد ورود ${existing.display_name} دوباره فعال شد.`
+          : `کد ورود ${existing.display_name} فوراً غیرفعال و نشست فعال او بسته شد.`,
+      },
+    };
+  }
+
+  const pinStaffMatch = endpoint.match(/^\/staff\/accounts\/(\d+)\/pin$/);
+  if (pinStaffMatch && method === 'POST') {
+    if (session?.staffRole !== 'admin') {
+      return { status: 403, body: { success: false, message: 'تغییر کد ورود پرسنل فقط برای مدیر کل مجاز است.' } };
+    }
+    const staffId = Number(pinStaffMatch[1]);
+    const existing = db.prepare('SELECT id, display_name FROM staff_users WHERE id = ?').get(staffId) as
+      | { id: number; display_name: string }
+      | undefined;
+    if (!existing) {
+      return { status: 404, body: { success: false, message: 'حساب پرسنل مورد نظر یافت نشد.' } };
+    }
+    const newPin = toLatinDigits(String(body?.pin || '')).trim();
+    if (!/^\d{4,12}$/.test(newPin)) {
+      return { status: 400, body: { success: false, message: 'کد ورود جدید باید بین ۴ تا ۱۲ رقم عددی باشد.' } };
+    }
+    if (safeEqual(newPin, STAFF_PIN)) {
+      return { status: 400, body: { success: false, message: 'این کد با رمز مدیر کل یکسان است. کد دیگری انتخاب کنید.' } };
+    }
+    const others = db.prepare('SELECT id, pin_hash FROM staff_users WHERE id != ?').all(staffId) as Array<{ id: number; pin_hash: string }>;
+    if (others.some((u) => verifyStaffPin(newPin, u.pin_hash))) {
+      return { status: 409, body: { success: false, message: 'این کد قبلاً برای همکار دیگری تنظیم شده است.' } };
+    }
+    db.prepare('UPDATE staff_users SET pin_hash = ?, session_version = session_version + 1 WHERE id = ?').run(
+      hashStaffPin(newPin),
+      staffId
+    );
+    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_pin_change', 'staff_user', ?, ?)`).run(
+      session?.id ?? 0,
+      staffId,
+      existing.display_name
+    );
+    return {
+      status: 200,
+      body: {
+        success: true,
+        message: `کد ورود جدید برای ${existing.display_name} ثبت شد و نشست‌های قبلی بسته شدند.`,
+      },
+    };
   }
 
   if (endpoint === '/staff/backups' && method === 'GET') {

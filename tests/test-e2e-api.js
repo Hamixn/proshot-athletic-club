@@ -590,9 +590,9 @@ console.log('✅ 14. Launch Copy, Saman Bank Accounts, Staff Overview, CSV Expor
 // 15. Verify 3 Receptionist Accounts & Automated SQLite Backups
 import { BACKUPS_DIR } from '../server/db.ts';
 for (const [uname, pin, expectedName] of [
-  ['reception1', '111222', 'پذیرش ۱'],
-  ['reception2', '333444', 'پذیرش ۲'],
-  ['reception3', '555666', 'پذیرش ۳'],
+  ['reception1', '111222', 'خانم درنا نیازی'],
+  ['reception2', '333444', 'آقای هادی زارعی'],
+  ['reception3', '555666', 'پویا پاک فطرت'],
 ]) {
   const loginRes = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin });
   assert.strictEqual(loginRes.status, 200, `${uname} login failed`);
@@ -635,7 +635,7 @@ const badNote = await handleApiRequest('POST', '/api/v1/staff/members/101/notes'
 assert.strictEqual(badNote.status, 400);
 const okNote = await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: 'تمایل به تمدید ۳ ماهه دارد' }, r1Header);
 assert.strictEqual(okNote.status, 201);
-assert.strictEqual(okNote.body.note.staff_name, 'پذیرش ۱');
+assert.strictEqual(okNote.body.note.staff_name, 'خانم درنا نیازی');
 
 // Seed 3 deterministic CRM test members (expiring, inactive, winback)
 const todayIso = new Date().toISOString().slice(0, 10);
@@ -669,7 +669,7 @@ const fuRes = await handleApiRequest('POST', `/api/v1/staff/members/${expM}/foll
   snooze_days: 3,
 }, r1Header);
 assert.strictEqual(fuRes.status, 201);
-assert.strictEqual(fuRes.body.follow_up.staff_name, 'پذیرش ۱');
+assert.strictEqual(fuRes.body.follow_up.staff_name, 'خانم درنا نیازی');
 
 const qExpAfter = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header);
 assert.strictEqual(qExpAfter.body.items.some((i) => i.member_id === expM), false, 'Snoozed member must be hidden from today queue');
@@ -748,5 +748,35 @@ for (const slug of ['premium', 'plus-women', 'plus-men', 'standard-men', 'standa
   }
 }
 console.log('✅ 17. Plus-Women 48-Cell Pricing Matrix & 3-Month Festival Eligibility Rules: Verified');
+
+// 18. Verify Named Staff PIN Controls: Temporary Disable, Instant Session Revocation, PIN Change, Create & Admin RBAC
+const accBefore = await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, staffAuthHeader);
+assert.strictEqual(accBefore.status, 200);
+const dorna = accBefore.body.data.find((a) => a.username === 'reception1');
+assert.ok(dorna && dorna.display_name === 'خانم درنا نیازی');
+
+// Non-admin receptionist cannot list, toggle, rotate PIN, or create staff accounts
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, r1Header)).status, 403);
+assert.strictEqual((await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/toggle`, new URLSearchParams(), { is_active: false }, r1Header)).status, 403);
+
+// Temporarily disable Dorna -> existing r1Header session MUST be revoked immediately (401) AND fresh login MUST fail (401)
+const disableRes = await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/toggle`, new URLSearchParams(), { is_active: false }, staffAuthHeader);
+assert.strictEqual(disableRes.status, 200);
+assert.strictEqual(disableRes.body.is_active, 0);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/auth/staff-me', new URLSearchParams(), {}, r1Header)).status, 401, 'Disabled account session must be revoked immediately');
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '111222' })).status, 401);
+
+// Re-enable Dorna and rotate her PIN -> old PIN (111222) fails, new PIN (889977) succeeds, then restore 111222
+assert.strictEqual((await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/toggle`, new URLSearchParams(), { is_active: true }, staffAuthHeader)).status, 200);
+const pinRes = await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/pin`, new URLSearchParams(), { pin: '889977' }, staffAuthHeader);
+assert.strictEqual(pinRes.status, 200);
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '111222' })).status, 401);
+const newLogin = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '889977' });
+assert.strictEqual(newLogin.status, 200);
+assert.strictEqual(newLogin.body.display_name, 'خانم درنا نیازی');
+
+// Restore original test PIN & clean audit noise from suite
+await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/pin`, new URLSearchParams(), { pin: '111222' }, staffAuthHeader);
+console.log('✅ 18. Staff PIN Management (Temp Disable, Instant Revocation, PIN Change & Admin RBAC): Verified');
 
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

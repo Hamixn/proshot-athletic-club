@@ -361,6 +361,7 @@ export function initDatabase(): void {
       branch_slug TEXT DEFAULT NULL,
       role TEXT NOT NULL DEFAULT 'receptionist',
       is_active INTEGER NOT NULL DEFAULT 1,
+      session_version INTEGER NOT NULL DEFAULT 1,
       last_login_at TEXT DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -416,6 +417,10 @@ export function initDatabase(): void {
   const membershipCols = (db.prepare('PRAGMA table_info(memberships)').all() as Array<{ name: string }>).map((c) => c.name);
   if (!membershipCols.includes('renewal_reminded_at')) {
     db.exec('ALTER TABLE memberships ADD COLUMN renewal_reminded_at TEXT DEFAULT NULL;');
+  }
+  const staffCols = (db.prepare('PRAGMA table_info(staff_users)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!staffCols.includes('session_version')) {
+    db.exec('ALTER TABLE staff_users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;');
   }
 
   seedInitialData();
@@ -484,31 +489,42 @@ function seedInitialData(): void {
     const defaults = [
       {
         username: 'reception1',
-        displayName: 'پذیرش ۱',
+        displayName: 'خانم درنا نیازی',
         pin: (process.env.PROSHOT_RECEPTIONIST_1_PIN || (isProd ? '' : '111222')).trim(),
         branchSlug: null as string | null,
       },
       {
         username: 'reception2',
-        displayName: 'پذیرش ۲',
+        displayName: 'آقای هادی زارعی',
         pin: (process.env.PROSHOT_RECEPTIONIST_2_PIN || (isProd ? '' : '333444')).trim(),
         branchSlug: null as string | null,
       },
       {
         username: 'reception3',
-        displayName: 'پذیرش ۳',
+        displayName: 'پویا پاک فطرت',
         pin: (process.env.PROSHOT_RECEPTIONIST_3_PIN || (isProd ? '' : '555666')).trim(),
         branchSlug: null as string | null,
       },
     ];
     const insertStaff = db.prepare(`
-      INSERT OR IGNORE INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active)
-      VALUES (?, ?, ?, ?, 'receptionist', 1)
+      INSERT OR IGNORE INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active, session_version)
+      VALUES (?, ?, ?, ?, 'receptionist', 1, 1)
     `);
     for (const acc of defaults) {
       if (acc.pin) {
         insertStaff.run(acc.username, acc.displayName, hashStaffPin(acc.pin), acc.branchSlug);
       }
+    }
+  } else {
+    // Upgrade legacy generic display names to named receptionists without altering PINs/status
+    const renames: Array<[string, string, string]> = [
+      ['reception1', 'پذیرش ۱', 'خانم درنا نیازی'],
+      ['reception2', 'پذیرش ۲', 'آقای هادی زارعی'],
+      ['reception3', 'پذیرش ۳', 'پویا پاک فطرت'],
+    ];
+    const renameStmt = db.prepare('UPDATE staff_users SET display_name = ? WHERE username = ? AND display_name = ?');
+    for (const [uname, oldName, newName] of renames) {
+      renameStmt.run(newName, uname, oldName);
     }
   }
 
