@@ -449,13 +449,13 @@ const otherUserAuth = `Bearer ${otherUserVerify.body.token}`;
 // Plans catalog check
 const catRes = await handleApiRequest('GET', '/api/v1/me/plans-catalog', new URLSearchParams(), {}, regUserAuth);
 assert.strictEqual(catRes.status, 200);
-assert.strictEqual(catRes.body.plans.length, 20, 'Expected 20 plans (4 per branch across 5 branches)');
+assert.strictEqual(catRes.body.plans.length, 26, 'Expected 26 plans (10 official Premium 1405 + 4 per other branch)');
 assert.strictEqual(catRes.body.payment_accounts.length, 5, 'Expected 5 branch payment accounts');
 
 // Reject bogus receipt image
 const badReceiptRes = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
   branch_slug: 'premium',
-  plan_id: 'premium-3m',
+  plan_id: 'premium-78s-3m',
   receipt_image: 'data:image/png;base64,not-really-a-png',
 }, regUserAuth);
 assert.strictEqual(badReceiptRes.status, 400, 'Invalid receipt image must return 400');
@@ -513,7 +513,7 @@ assert.strictEqual(activeMemCheck.body.membership.branch.slug, 'plus-men');
 // Valid submission #2 (to reject with staff note)
 const submit2 = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
   branch_slug: 'premium',
-  plan_id: 'premium-1m',
+  plan_id: 'premium-12s-1m',
   receipt_image: validPngDataUrl,
 }, regUserAuth);
 const regId2 = submit2.body.registration.id;
@@ -681,8 +681,25 @@ db.prepare('DELETE FROM memberships WHERE member_id IN (?, ?, ?)').run(expM, ina
 db.prepare('DELETE FROM members WHERE id IN (?, ?, ?)').run(expM, inactM, winM);
 console.log('✅ 16. CRM Phase 1 (Member 360 Profile, Staff Notes, Follow-Ups & Retention Queues): Verified');
 
-// 17. Verify All 48 Plus-Women Pricing Matrix Cells & Festival Eligibility Rules
-import { computePriceCell, isFestivalEligible, getPlanById, PROSHOT_FESTIVAL_CONFIG } from '../frontend/src/data/plans.ts';
+// 17. Verify All 48 Plus-Women Pricing Matrix Cells, 10 Premium 1405 Plans & Festival Eligibility Rules
+import { computePriceCell, isFestivalEligible, getPlanById, PROSHOT_FESTIVAL_CONFIG, PREMIUM_OFFICIAL_PLANS } from '../frontend/src/data/plans.ts';
+
+const expectedPremium = {
+  'premium-guest-1s': 3_000_000,
+  'premium-12s-1m': 31_000_000,
+  'premium-26s-1m': 33_000_000,
+  'premium-26s-2m': 42_000_000,
+  'premium-36s-3m': 83_700_000,
+  'premium-78s-3m': 89_100_000,
+  'premium-72s-6m': 158_100_000,
+  'premium-156s-6m': 168_300_000,
+  'premium-144s-12m': 297_600_000,
+  'premium-312s-12m': 316_800_000,
+};
+assert.strictEqual(PREMIUM_OFFICIAL_PLANS.length, 10);
+for (const [id, price] of Object.entries(expectedPremium)) {
+  assert.strictEqual(getPlanById(id)?.priceToman, price, `Premium price mismatch for ${id}`);
+}
 
 const expectedPlusWomen = {
   public: {

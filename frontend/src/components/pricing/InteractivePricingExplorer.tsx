@@ -14,6 +14,8 @@ import {
   formatToman,
   isFestivalEligible,
   PROSHOT_FESTIVAL_CONFIG,
+  PREMIUM_OFFICIAL_PLANS,
+  MembershipPlanTier,
 } from '../../data/plans';
 import { toPersianDigits } from '../../lib/jalali';
 
@@ -24,6 +26,7 @@ interface InteractivePricingExplorerProps {
   /** Optional selection mode for MemberRegistration */
   selectedPlanId?: string;
   onSelectCell?: (cell: ComputedPriceCell) => void;
+  onSelectPlan?: (plan: MembershipPlanTier) => void;
   /** Optional link to the dedicated Festival landing page */
   onOpenFestival?: (branchSlug?: BranchSlug) => void;
   compact?: boolean;
@@ -35,11 +38,13 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
   initialTier = 'public',
   selectedPlanId,
   onSelectCell,
+  onSelectPlan,
   onOpenFestival,
   compact = false,
 }) => {
   const [months, setMonths] = useState<PackageMonths>(initialMonths);
   const [tier, setTier] = useState<ServiceTier>(initialTier);
+  const [premiumGroup, setPremiumGroup] = useState<'all' | 'short' | '3m' | '6m' | '12m'>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const branch = SHIRAZ_BRANCHES.find((b) => b.slug === branchSlug) || SHIRAZ_BRANCHES[0];
@@ -47,6 +52,144 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
   const activeTierMeta = SERVICE_TIERS.find((t) => t.id === tier) || SERVICE_TIERS[0];
   const activeDurationMeta = PACKAGE_DURATIONS.find((d) => d.months === months) || PACKAGE_DURATIONS[0];
   const branchInFestival = PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes(branchSlug);
+
+  if (branchSlug === 'premium') {
+    const groups: Array<{ id: 'all' | 'short' | '3m' | '6m' | '12m'; label: string; sub?: string }> = [
+      { id: 'all', label: 'همه پکیج‌ها' },
+      { id: 'short', label: 'تک و ۱–۲ ماهه' },
+      { id: '3m', label: 'سه‌ماهه', sub: '۱۰٪ تخفیف' },
+      { id: '6m', label: 'شش‌ماهه', sub: '۱۵٪ تخفیف' },
+      { id: '12m', label: 'یک‌ساله', sub: '۲۰٪ تخفیف' },
+    ];
+    const visiblePlans =
+      premiumGroup === 'all'
+        ? PREMIUM_OFFICIAL_PLANS
+        : PREMIUM_OFFICIAL_PLANS.filter((p) => p.group === premiumGroup);
+
+    return (
+      <div
+        className={`border border-[#C9A96A]/45 bg-[#0C0C0E] rounded-[2px] ${
+          compact ? 'p-4 sm:p-5 space-y-4' : 'p-4 sm:p-8 space-y-6'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#C9A96A]/20">
+          <div className="space-y-1">
+            <span className="text-[11px] font-bold text-[#C9A96A] block">
+              تعرفه ثبت‌نام جدید ۱۴۰۵ · {branch.name}
+            </span>
+            <h4 className="text-base sm:text-xl font-black text-[#F2EFE9]">
+              پکیج‌های رسمی پروشات پریمیوم
+            </h4>
+            <p className="text-[11px] sm:text-xs text-[#8A857B]">
+              Being VIP is a Lifestyle — شعبه پریمیوم مشمول جشنواره یلدا نمی‌باشد.
+            </p>
+          </div>
+          {branch.phone && !onSelectPlan && (
+            <a
+              href={`tel:${branch.phone}`}
+              dir="ltr"
+              className="min-h-[42px] px-3.5 py-2 inline-flex items-center gap-2 bg-[#C9A96A]/15 border border-[#C9A96A]/50 text-[#C9A96A] text-xs font-mono font-bold rounded-[2px] hover:bg-[#C9A96A] hover:text-[#070708] transition-colors shrink-0"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>{branch.phoneDisplay}</span>
+            </a>
+          )}
+        </div>
+
+        {/* Duration Filter Tabs */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {groups.map((g) => {
+            const active = premiumGroup === g.id;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setPremiumGroup(g.id)}
+                className={`min-h-[48px] px-2.5 py-2 text-center rounded-[2px] border transition-colors cursor-pointer flex flex-col justify-center ${
+                  active
+                    ? 'border-[#C9A96A] bg-[#C9A96A]/15 text-[#F2EFE9]'
+                    : 'border-[#F2EFE9]/12 bg-[#070708] text-[#8A857B] hover:border-[#C9A96A]/50 hover:text-[#F2EFE9]'
+                }`}
+              >
+                <span className="text-xs font-black">{g.label}</span>
+                {g.sub && <span className="text-[10px] font-bold text-[#C9A96A]">{g.sub}</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Premium Plan Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {visiblePlans.map((plan) => {
+            const isSel = Boolean(onSelectPlan && selectedPlanId === plan.id);
+            const Wrapper: any = onSelectPlan ? 'button' : 'div';
+            const savings =
+              plan.originalToman && plan.priceToman ? plan.originalToman - plan.priceToman : 0;
+            const perSession =
+              plan.priceToman && plan.totalSessions
+                ? Math.round(plan.priceToman / plan.totalSessions)
+                : null;
+            return (
+              <Wrapper
+                key={plan.id}
+                {...(onSelectPlan ? { type: 'button', onClick: () => onSelectPlan(plan) } : {})}
+                className={`p-4 sm:p-5 rounded-[2px] border text-right transition-all space-y-2.5 ${
+                  isSel
+                    ? 'border-[#C9A96A] bg-[#16140F] ring-1 ring-[#C9A96A]/50'
+                    : plan.badge
+                      ? 'border-[#C9A96A]/55 bg-[#12110E]'
+                      : 'border-[#F2EFE9]/12 bg-[#070708]'
+                } ${onSelectPlan ? 'cursor-pointer hover:border-[#C9A96A]' : ''}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm sm:text-base font-black text-[#F2EFE9]">
+                      {plan.title}
+                    </span>
+                    {plan.badge && (
+                      <span className="px-2 py-0.5 text-[10px] font-black bg-[#C9A96A] text-[#070708] rounded-[2px]">
+                        {plan.badge}
+                      </span>
+                    )}
+                  </div>
+                  {isSel && <Check className="w-4 h-4 text-[#C9A96A] shrink-0" />}
+                </div>
+
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="text-lg sm:text-2xl font-black text-[#C9A96A]">
+                    {formatToman(plan.priceToman)}
+                  </span>
+                  {plan.originalToman && (
+                    <span className="text-xs text-[#8A857B] line-through">
+                      {toPersianDigits(plan.originalToman.toLocaleString('en-US'))}
+                    </span>
+                  )}
+                </div>
+
+                {savings > 0 && (
+                  <p className="text-[11px] font-bold text-emerald-400">
+                    صرفه‌جویی شما: {formatToman(savings)} ({toPersianDigits(plan.discountPercent || 0)}٪ تخفیف)
+                  </p>
+                )}
+
+                <div className="pt-2 border-t border-[#F2EFE9]/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8A857B]">
+                  <span>{plan.sessionsLabel}</span>
+                  {perSession && (
+                    <span>
+                      هر جلسه:{' '}
+                      <strong className="text-[#F2EFE9]">
+                        {toPersianDigits(perSession.toLocaleString('en-US'))} ت
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </Wrapper>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   if (!matrix) {
     return (

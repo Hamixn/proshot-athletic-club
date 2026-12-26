@@ -246,6 +246,10 @@ export interface MembershipPlanTier {
   sessionsLabel: string;
   badge?: string;
   priceToman: number | null;
+  originalToman?: number;
+  discountPercent?: number;
+  totalSessions?: number;
+  group?: 'short' | '3m' | '6m' | '12m';
   features: string[];
 }
 
@@ -339,9 +343,137 @@ function buildBranchPlans(
   ];
 }
 
+/** Official Proshot Premium 1405 pricing sheet (all prices in Toman) */
+export const PREMIUM_OFFICIAL_PLANS: MembershipPlanTier[] = [
+  {
+    id: 'premium-guest-1s',
+    branchSlug: 'premium',
+    title: 'تک‌جلسه با مهمان (با معرف)',
+    durationDays: 1,
+    sessionsLabel: '۱ جلسه · با معرفی عضو مجموعه',
+    priceToman: 3_000_000,
+    totalSessions: 1,
+    group: 'short',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-12s-1m',
+    branchSlug: 'premium',
+    title: '۱۲ جلسه یک‌ماهه',
+    durationDays: 30,
+    sessionsLabel: '۱۲ جلسه · اعتبار ۳۰ روزه',
+    priceToman: 31_000_000,
+    totalSessions: 12,
+    group: 'short',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-26s-1m',
+    branchSlug: 'premium',
+    title: '۲۶ جلسه یک‌ماهه',
+    durationDays: 30,
+    sessionsLabel: '۲۶ جلسه · اعتبار ۳۰ روزه',
+    priceToman: 33_000_000,
+    totalSessions: 26,
+    group: 'short',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-26s-2m',
+    branchSlug: 'premium',
+    title: '۲۶ جلسه دوماهه',
+    durationDays: 60,
+    sessionsLabel: '۲۶ جلسه · اعتبار ۶۰ روزه',
+    priceToman: 42_000_000,
+    totalSessions: 26,
+    group: 'short',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-36s-3m',
+    branchSlug: 'premium',
+    title: '۳۶ جلسه سه‌ماهه',
+    durationDays: 90,
+    sessionsLabel: '۳۶ جلسه (ماهی ۱۲ جلسه) · ۱۰٪ تخفیف',
+    priceToman: 83_700_000,
+    originalToman: 93_000_000,
+    discountPercent: 10,
+    totalSessions: 36,
+    group: '3m',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-78s-3m',
+    branchSlug: 'premium',
+    title: '۷۸ جلسه سه‌ماهه',
+    durationDays: 90,
+    sessionsLabel: '۷۸ جلسه (ماهی ۲۶ جلسه) · ۱۰٪ تخفیف',
+    badge: 'محبوب‌ترین',
+    priceToman: 89_100_000,
+    originalToman: 99_000_000,
+    discountPercent: 10,
+    totalSessions: 78,
+    group: '3m',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-72s-6m',
+    branchSlug: 'premium',
+    title: '۷۲ جلسه شش‌ماهه',
+    durationDays: 180,
+    sessionsLabel: '۷۲ جلسه (ماهی ۱۲ جلسه) · ۱۵٪ تخفیف',
+    priceToman: 158_100_000,
+    originalToman: 186_000_000,
+    discountPercent: 15,
+    totalSessions: 72,
+    group: '6m',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-156s-6m',
+    branchSlug: 'premium',
+    title: '۱۵۶ جلسه شش‌ماهه',
+    durationDays: 180,
+    sessionsLabel: '۱۵۶ جلسه (ماهی ۲۶ جلسه) · ۱۵٪ تخفیف',
+    priceToman: 168_300_000,
+    originalToman: 198_000_000,
+    discountPercent: 15,
+    totalSessions: 156,
+    group: '6m',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-144s-12m',
+    branchSlug: 'premium',
+    title: '۱۴۴ جلسه یک‌ساله',
+    durationDays: 365,
+    sessionsLabel: '۱۴۴ جلسه (ماهی ۱۲ جلسه) · ۲۰٪ تخفیف',
+    priceToman: 297_600_000,
+    originalToman: 372_000_000,
+    discountPercent: 20,
+    totalSessions: 144,
+    group: '12m',
+    features: PREMIUM_FEATURES,
+  },
+  {
+    id: 'premium-312s-12m',
+    branchSlug: 'premium',
+    title: '۳۱۲ جلسه یک‌ساله',
+    durationDays: 365,
+    sessionsLabel: '۳۱۲ جلسه (ماهی ۲۶ جلسه) · ۲۰٪ تخفیف',
+    badge: 'به‌صرفه‌ترین',
+    priceToman: 316_800_000,
+    originalToman: 396_000_000,
+    discountPercent: 20,
+    totalSessions: 312,
+    group: '12m',
+    features: PREMIUM_FEATURES,
+  },
+];
+
 // Single source of truth for all branch prices (fill priceToman values when ready)
 export const MEMBERSHIP_PLANS: MembershipPlanTier[] = [
-  ...buildBranchPlans('premium', PREMIUM_FEATURES),
+  ...PREMIUM_OFFICIAL_PLANS,
   ...buildBranchPlans('plus-men', PLUS_MEN_FEATURES),
   ...buildBranchPlans('plus-women', PLUS_WOMEN_FEATURES),
   ...buildBranchPlans('standard-men', STANDARD_MEN_FEATURES),
