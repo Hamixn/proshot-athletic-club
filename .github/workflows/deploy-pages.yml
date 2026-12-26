@@ -36,7 +36,7 @@ jobs:
 
       - name: Build site
         env:
-          VITE_API_BASE_URL: https://proshot-club.liara.run/api/v1
+          VITE_API_BASE_URL: https://api.proshotgym.ir/api/v1
         run: npm run build
 
       - name: Copy media assets into dist
