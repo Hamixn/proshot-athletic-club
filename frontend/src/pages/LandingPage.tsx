@@ -108,7 +108,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* =====================================================================
             1. ARCHITECTURAL FULL-BLEED HEADER + SCROLL PROGRESS HAIRLINE
             ===================================================================== */}
-        <header className="sticky top-0 z-50 bg-[#070708]/95 sm:bg-[#070708]/90 sm:backdrop-blur-md border-b border-[#F2EFE9]/12">
+        <header className="sticky top-0 z-50 bg-[#070708] sm:bg-[#070708]/92 sm:backdrop-blur-md border-b border-[#F2EFE9]/12">
           <div className="max-w-[1400px] mx-auto px-3.5 sm:px-10 h-16 sm:h-20 flex items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-3 sm:gap-5 min-w-0">
               <a href="#top" className="flex items-center shrink-0">

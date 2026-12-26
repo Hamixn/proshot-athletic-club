@@ -83,6 +83,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
   useEffect(() => {
     if (!staffAuthed) return;
+    let cancelled = false;
     api.get<{
       success: boolean;
       display_name?: string;
@@ -92,16 +93,18 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
       allowed_tabs?: string[];
     }>('/auth/staff-me')
       .then((res) => {
+        if (cancelled || !api.getStaffToken()) return;
         applyStaffSessionMeta(res);
         if (!res.allowed_tabs || res.allowed_tabs.includes('registrations')) {
           api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
             .then((r) => {
-              if (typeof r?.pending_count === 'number') setPendingRegsCount(r.pending_count);
+              if (!cancelled && typeof r?.pending_count === 'number') setPendingRegsCount(r.pending_count);
             })
             .catch(() => {});
         }
       })
       .catch(() => {
+        if (cancelled) return;
         api.setStaffToken(null);
         setStaffAuthed(false);
         setStaffDisplayName('');
@@ -109,6 +112,9 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
         setStaffRoleLabel('');
         setLockedBranchId(null);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [staffAuthed]);
 
   useEffect(() => {

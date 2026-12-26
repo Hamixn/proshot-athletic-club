@@ -36,7 +36,8 @@ function isStaffEndpoint(endpoint: string): boolean {
     endpoint.startsWith('/staff') ||
     endpoint.startsWith('/admin') ||
     endpoint.startsWith('/checkin') ||
-    endpoint === '/auth/staff-me'
+    endpoint === '/auth/staff-me' ||
+    endpoint === '/auth/staff-logout'
   );
 }
 
