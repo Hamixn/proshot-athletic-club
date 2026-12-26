@@ -95,6 +95,75 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
   }
 }
 
+export type AuditCategory = 'auth' | 'export' | 'input' | 'admin';
+
+export interface AuditInput {
+  userId?: number | null;
+  actorName?: string | null;
+  category: AuditCategory;
+  action: string;
+  entityType?: string | null;
+  entityId?: number | null;
+  branchId?: number | null;
+  details?: string | null;
+}
+
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  staff_login: 'ورود به پنل پرسنل',
+  staff_login_failed: 'تلاش ناموفق ورود پرسنل',
+  staff_logout: 'خروج از پنل پرسنل',
+  member_login: 'ورود عضو (OTP)',
+  member_logout: 'خروج عضو',
+  member_profile_update: 'تکمیل/ویرایش پروفایل عضو',
+  checkin_qr: 'ثبت ورود با QR',
+  checkin_manual: 'ثبت ورود دستی عضو',
+  checkin_override: 'ثبت ورود اضطراری (Override)',
+  member_search: 'جستجوی فهرست اعضا',
+  member_profile_view: 'مشاهده پرونده ۳۶۰ عضو',
+  plan_create: 'ثبت برنامه تمرینی/غذایی',
+  plan_delete: 'حذف برنامه تمرینی/غذایی',
+  feedback_submit: 'ثبت نظر/پیشنهاد عضو',
+  feedback_reply: 'پاسخ مدیریت به نظر عضو',
+  lead_submit: 'ثبت درخواست مشاوره',
+  leads_list_view: 'مشاهده لیست سرنخ‌ها',
+  career_submit: 'ثبت درخواست استخدام',
+  careers_list_view: 'مشاهده لیست متقاضیان استخدام',
+  data_export: 'خروجی اکسل (CSV)',
+  registration_submit: 'ارسال رسید ثبت‌نام آنلاین',
+  receipt_view: 'مشاهده تصویر رسید واریز',
+  registration_approve: 'تأیید ثبت‌نام و فعال‌سازی اشتراک',
+  registration_reject: 'رد درخواست ثبت‌نام آنلاین',
+  members_bulk_import: 'ورود دسته‌جمعی اعضا',
+  note_create: 'ثبت یادداشت پرسنلی روی پرونده',
+  followup_create: 'ثبت نتیجه تماس پیگیری',
+  staff_account_create: 'ایجاد حساب پرسنل جدید',
+  staff_account_enable: 'فعال‌سازی مجدد حساب پرسنل',
+  staff_account_disable: 'غیرفعال‌سازی موقت حساب پرسنل',
+  staff_pin_change: 'تغییر کد ورود پرسنل',
+  db_backup_manual: 'تهیه بکاپ دستی دیتابیس',
+  db_backup_download: 'دانلود فایل دیتابیس بکاپ',
+};
+
+export function logAudit(entry: AuditInput): void {
+  try {
+    db.prepare(`
+      INSERT INTO audit_logs (user_id, actor_name, category, action, entity_type, entity_id, branch_id, details)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      entry.userId ?? null,
+      entry.actorName || null,
+      entry.category,
+      entry.action,
+      entry.entityType ?? null,
+      entry.entityId ?? null,
+      entry.branchId ?? null,
+      entry.details ? String(entry.details).slice(0, 500) : null
+    );
+  } catch {
+    // Non-blocking audit logging
+  }
+}
+
 export function generateQrToken(memberId: number): { token: string; expires_at: number; ttl: number } {
   const ttl = 30;
   const expires_at = Math.floor(Date.now() / 1000) + ttl;
@@ -439,7 +508,7 @@ export async function handleApiRequest(
     // Master manager PIN (backward-compatible with existing single-PIN login)
     if (!username && safeEqual(pin, STAFF_PIN)) {
       const staffToken = signSessionToken(0, 'staff', { staffName: 'مدیر کل', staffRole: 'admin' });
-      db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, details) VALUES (0, 'staff_login', 'staff_user', 'مدیر کل')`).run();
+      logAudit({ userId: 0, actorName: 'مدیر کل', category: 'auth', action: 'staff_login', entityType: 'staff_user', details: 'ورود با کد مدیر کل' });
       return {
         status: 200,
         body: {
@@ -462,15 +531,26 @@ export async function handleApiRequest(
 
     const matched = candidates.find((u) => verifyStaffPin(pin, u.pin_hash));
     if (!matched) {
+      logAudit({
+        actorName: username || 'ناشناس',
+        category: 'auth',
+        action: 'staff_login_failed',
+        entityType: 'staff_user',
+        details: username ? `تلاش ناموفق با شناسه ${username}` : 'کد ورود اشتباه یا حساب غیرفعال',
+      });
       return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
     }
 
     db.prepare(`UPDATE staff_users SET last_login_at = datetime('now') WHERE id = ?`).run(matched.id);
-    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_login', 'staff_user', ?, ?)`).run(
-      matched.id,
-      matched.id,
-      `${matched.display_name} (${matched.username})`
-    );
+    logAudit({
+      userId: matched.id,
+      actorName: matched.display_name,
+      category: 'auth',
+      action: 'staff_login',
+      entityType: 'staff_user',
+      entityId: matched.id,
+      details: `شناسه: ${matched.username}`,
+    });
     const staffRole: 'admin' | 'receptionist' = matched.role === 'admin' ? 'admin' : 'receptionist';
     const staffToken = signSessionToken(matched.id, 'staff', {
       staffName: matched.display_name,
@@ -489,6 +569,20 @@ export async function handleApiRequest(
         message: `ورود ${matched.display_name} با موفقیت انجام شد.`,
       },
     };
+  }
+
+  if (endpoint === '/auth/staff-logout' && method === 'POST') {
+    if (session && session.role === 'staff') {
+      logAudit({
+        userId: session.id,
+        actorName: session.staffName || 'پرسنل پذیرش',
+        category: 'auth',
+        action: 'staff_logout',
+        entityType: 'staff_user',
+        entityId: session.id,
+      });
+    }
+    return { status: 200, body: { success: true, message: 'خروج با موفقیت ثبت شد.' } };
   }
 
   if (endpoint === '/auth/staff-me' && method === 'GET') {
@@ -637,6 +731,16 @@ export async function handleApiRequest(
         : false;
 
     const sessionToken = signSessionToken(memberRow.id, 'member');
+    const memberLabel = `${String(memberRow.first_name || '').trim()} ${String(memberRow.last_name || '').trim()}`.trim() || memberRow.mobile;
+    logAudit({
+      userId: memberRow.id,
+      actorName: memberLabel,
+      category: 'auth',
+      action: 'member_login',
+      entityType: 'member',
+      entityId: memberRow.id,
+      details: `موبایل: ${memberRow.mobile}`,
+    });
     return {
       status: 200,
       body: {
@@ -651,6 +755,11 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/auth/logout' && method === 'POST') {
+    if (session && session.role === 'member') {
+      const m = db.prepare('SELECT first_name, last_name, mobile FROM members WHERE id = ?').get(session.id) as any;
+      const mName = m ? (`${m.first_name || ''} ${m.last_name || ''}`.trim() || m.mobile) : `عضو #${session.id}`;
+      logAudit({ userId: session.id, actorName: mName, category: 'auth', action: 'member_logout', entityType: 'member', entityId: session.id });
+    }
     return { status: 200, body: { success: true } };
   }
 
@@ -688,6 +797,15 @@ export async function handleApiRequest(
     const welcomeSent = memberRow && !memberRow.welcome_sent_at
       ? await maybeSendFirstTimeWelcome(memberRow)
       : false;
+    logAudit({
+      userId: currentMemberId,
+      actorName: `${firstName} ${lastName}`.trim(),
+      category: 'input',
+      action: 'member_profile_update',
+      entityType: 'member',
+      entityId: currentMemberId,
+      details: `تاریخ تولد: ${dob}`,
+    });
 
     return {
       status: 200,
@@ -946,6 +1064,16 @@ export async function handleApiRequest(
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
       VALUES (?, ?, ?, ?, ?, 'qr', 'approved')
     `).run(memberId, branchId, membershipRow.id, nowIso, todayDate);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'checkin_qr',
+      entityType: 'member',
+      entityId: memberId,
+      branchId,
+      details: `ثبت ورود QR عضو #${memberId}`,
+    });
 
     return {
       status: 200,
@@ -980,6 +1108,17 @@ export async function handleApiRequest(
          OR external_id LIKE ?
       LIMIT 20
     `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${qLatin}%`, `%${qNorm}%`, `%${qLatin}%`) as any[];
+
+    if (q) {
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'export',
+        action: 'member_search',
+        entityType: 'member',
+        details: `عبارت: «${q.slice(0, 60)}» (${rows.length} نتیجه)`,
+      });
+    }
 
     return {
       status: 200,
@@ -1031,6 +1170,16 @@ export async function handleApiRequest(
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result)
       VALUES (?, ?, ?, ?, ?, 'search', 'approved')
     `).run(memberId, branchId, membershipRow.id, nowIso, todayDate);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'checkin_manual',
+      entityType: 'member',
+      entityId: memberId,
+      branchId,
+      details: `ثبت ورود دستی عضو #${memberId}`,
+    });
 
     return {
       status: 200,
@@ -1066,6 +1215,16 @@ export async function handleApiRequest(
       INSERT INTO attendance (member_id, branch_id, membership_id, checked_in_at, check_date, method, result, override_reason)
       VALUES (?, ?, ?, ?, ?, 'manual', 'override', ?)
     `).run(memberId, branchId, membershipRow?.id ?? null, nowIso, todayDate, reason);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'checkin_override',
+      entityType: 'member',
+      entityId: memberId,
+      branchId,
+      details: `دلیل: ${reason}`,
+    });
 
     return {
       status: 200,
@@ -1155,6 +1314,16 @@ export async function handleApiRequest(
         INSERT INTO member_plans (member_id, branch_id, trainer_id, plan_type, title, valid_month, content, file_url, file_name, file_size)
         VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
       `).run(memberId, branchId, planType, title, validMonth, content, fileUrl, fileName, fileSize);
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'input',
+        action: 'plan_create',
+        entityType: 'member',
+        entityId: memberId,
+        branchId,
+        details: `${planType}: ${title}`,
+      });
 
       const created = db.prepare('SELECT * FROM member_plans WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
       const targetMember = db.prepare('SELECT first_name, last_name, mobile_normalized FROM members WHERE id = ?').get(memberId) as any;
@@ -1183,6 +1352,14 @@ export async function handleApiRequest(
       const match = endpoint.match(/\/staff\/plans\/(\d+)/);
       if (match) {
         db.prepare('DELETE FROM member_plans WHERE id = ?').run(Number(match[1]));
+        logAudit({
+          userId: session?.id ?? 0,
+          actorName: session?.staffName || 'پرسنل پذیرش',
+          category: 'input',
+          action: 'plan_delete',
+          entityType: 'member_plan',
+          entityId: Number(match[1]),
+        });
       }
       return { status: 200, body: { success: true, message: 'برنامه با موفقیت حذف گردید.' } };
     }
@@ -1220,6 +1397,16 @@ export async function handleApiRequest(
         INSERT INTO feedback (member_id, branch_id, category, rating, subject, message, status)
         VALUES (?, ?, ?, ?, ?, ?, 'pending')
       `).run(currentMemberId, branchId, category, rating, subject, message);
+      logAudit({
+        userId: currentMemberId,
+        actorName: `عضو #${currentMemberId}`,
+        category: 'input',
+        action: 'feedback_submit',
+        entityType: 'feedback',
+        entityId: Number(info.lastInsertRowid),
+        branchId,
+        details: subject,
+      });
 
       const f = db.prepare('SELECT * FROM feedback WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
       return {
@@ -1247,6 +1434,15 @@ export async function handleApiRequest(
         SET staff_response = ?, status = 'responded', responded_by = 1, responded_at = datetime('now')
         WHERE id = ?
       `).run(responseText, id);
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'input',
+        action: 'feedback_reply',
+        entityType: 'feedback',
+        entityId: id,
+        details: responseText.slice(0, 120),
+      });
 
       const updated = db.prepare('SELECT * FROM feedback WHERE id = ?').get(id) as any;
       return {
@@ -1300,6 +1496,14 @@ export async function handleApiRequest(
       INSERT INTO consultation_leads (full_name, mobile, branch_slug, goal, notes)
       VALUES (?, ?, ?, ?, ?)
     `).run(fullName, normalizePhone(rawMobile), branchSlug, goal, notes);
+    logAudit({
+      actorName: fullName,
+      category: 'input',
+      action: 'lead_submit',
+      entityType: 'consultation_lead',
+      entityId: Number(info.lastInsertRowid),
+      details: `${branchSlug} · ${goal}`,
+    });
 
     return {
       status: 200,
@@ -1336,6 +1540,14 @@ export async function handleApiRequest(
       INSERT INTO career_applications (full_name, mobile, role, branch_slug, work_background, certifications)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(fullName, normalizePhone(rawMobile), role, branchSlug, workBackground, certifications);
+    logAudit({
+      actorName: fullName,
+      category: 'input',
+      action: 'career_submit',
+      entityType: 'career_application',
+      entityId: Number(info.lastInsertRowid),
+      details: `${role} (${branchSlug})`,
+    });
 
     try {
       await sendCareersReceivedSms(normalizePhone(rawMobile), fullName);
@@ -1355,6 +1567,14 @@ export async function handleApiRequest(
 
   if (endpoint === '/staff/careers' && method === 'GET') {
     const applications = db.prepare('SELECT * FROM career_applications ORDER BY id DESC LIMIT 100').all();
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'export',
+      action: 'careers_list_view',
+      entityType: 'career_application',
+      details: `${applications.length} مورد`,
+    });
     return { status: 200, body: { success: true, applications } };
   }
 
@@ -1437,6 +1657,14 @@ export async function handleApiRequest(
         ['id', 'first_name', 'last_name', 'mobile', 'date_of_birth', 'gender', 'home_branch', 'created_at'].join(','),
         ...rows.map((r) => [r.id, r.first_name, r.last_name, r.mobile, r.date_of_birth || '', r.gender || '', r.home_branch_name || '', r.created_at].map(csvCell).join(',')),
       ];
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'export',
+        action: 'data_export',
+        entityType: 'members',
+        details: `خروجی اکسل اعضا (${rows.length} رکورد)`,
+      });
       return {
         status: 200,
         body: { success: true, filename: `proshot-members-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
@@ -1460,6 +1688,14 @@ export async function handleApiRequest(
           `${r.first_name || ''} ${r.last_name || ''}`.trim(), r.mobile || '', r.method, r.result,
         ].map(csvCell).join(',')),
       ];
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'export',
+        action: 'data_export',
+        entityType: 'attendance',
+        details: `خروجی اکسل ترددها (${rows.length} رکورد)`,
+      });
       return {
         status: 200,
         body: { success: true, filename: `proshot-attendance-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
@@ -1472,9 +1708,35 @@ export async function handleApiRequest(
         ['id', 'full_name', 'mobile', 'role', 'branch_slug', 'work_background', 'certifications', 'created_at'].join(','),
         ...rows.map((r) => [r.id, r.full_name, r.mobile, r.role, r.branch_slug, r.work_background, r.certifications || '', r.created_at].map(csvCell).join(',')),
       ];
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'export',
+        action: 'data_export',
+        entityType: 'careers',
+        details: `خروجی اکسل استخدام (${rows.length} رکورد)`,
+      });
       return {
         status: 200,
         body: { success: true, filename: `proshot-careers-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
+      };
+    }
+
+    if (exportType === 'audit_logs') {
+      if (session?.staffRole !== 'admin') {
+        return { status: 403, body: { success: false, message: 'خروجی گزارش فعالیت‌ها فقط برای مدیر کل مجاز است.' } };
+      }
+      const rows = db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 2000').all() as any[];
+      const lines = [
+        ['id', 'created_at', 'actor_name', 'user_id', 'category', 'action', 'entity_type', 'entity_id', 'details'].join(','),
+        ...rows.map((r) => [
+          r.id, r.created_at, r.actor_name || '', r.user_id ?? '', r.category || '', r.action,
+          r.entity_type || '', r.entity_id ?? '', r.details || '',
+        ].map(csvCell).join(',')),
+      ];
+      return {
+        status: 200,
+        body: { success: true, filename: `proshot-audit-logs-${todayIso}.csv`, csv: '\uFEFF' + lines.join('\r\n'), count: rows.length },
       };
     }
 
@@ -1619,6 +1881,17 @@ export async function handleApiRequest(
       WHERE r.id = ?
     `).get(Number(info.lastInsertRowid)) as any;
 
+    logAudit({
+      userId: currentMemberId,
+      actorName: `عضو #${currentMemberId}`,
+      category: 'input',
+      action: 'registration_submit',
+      entityType: 'membership_registration',
+      entityId: Number(info.lastInsertRowid),
+      branchId: branch.id,
+      details: `${plan.title} (${branch.slug})`,
+    });
+
     return {
       status: 200,
       body: {
@@ -1644,6 +1917,15 @@ export async function handleApiRequest(
     if (!dataUrl) {
       return { status: 404, body: { success: false, message: 'فایل تصویر رسید در دسترس نیست.' } };
     }
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'export',
+      action: 'receipt_view',
+      entityType: 'membership_registration',
+      entityId: regId,
+      details: `مشاهده تصویر رسید ثبت‌نام #${regId}`,
+    });
     return { status: 200, body: { success: true, mime_type: row.receipt_mime, data_url: dataUrl } };
   }
 
@@ -1700,6 +1982,15 @@ export async function handleApiRequest(
     if (!dataUrl) {
       return { status: 404, body: { success: false, message: 'فایل تصویر رسید در دسترس نیست.' } };
     }
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'export',
+      action: 'receipt_view',
+      entityType: 'membership_registration',
+      entityId: regId,
+      details: `مشاهده تصویر رسید ثبت‌نام #${regId}`,
+    });
     return { status: 200, body: { success: true, mime_type: row.receipt_mime, data_url: dataUrl } };
   }
 
@@ -1733,6 +2024,16 @@ export async function handleApiRequest(
         SET status = 'rejected', staff_note = ?, reviewed_by = 1, reviewed_at = datetime('now'), updated_at = datetime('now')
         WHERE id = ?
       `).run(staffNote, regId);
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'input',
+        action: 'registration_reject',
+        entityType: 'membership_registration',
+        entityId: regId,
+        branchId: reg.branch_id,
+        details: staffNote || 'بدون توضیح',
+      });
       const updated = db.prepare(`
         SELECT r.*, b.name as branch_name, m.first_name, m.last_name, m.mobile, m.date_of_birth
         FROM membership_registrations r
@@ -1817,6 +2118,17 @@ export async function handleApiRequest(
       LEFT JOIN members m ON m.id = r.member_id
       WHERE r.id = ?
     `).get(regId) as any;
+
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'registration_approve',
+      entityType: 'membership_registration',
+      entityId: regId,
+      branchId: reg.branch_id,
+      details: `تأیید ثبت‌نام ${reg.plan_title} برای عضو #${reg.member_id}`,
+    });
 
     return {
       status: 200,
@@ -1913,6 +2225,14 @@ export async function handleApiRequest(
     }
 
     const totalRow = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'members_bulk_import',
+      entityType: 'member',
+      details: `جدید: ${inserted}، بروزرسانی: ${updated}، رد شده: ${skipped}`,
+    });
     return {
       status: 200,
       body: {
@@ -2026,6 +2346,16 @@ export async function handleApiRequest(
       next_follow_up_jalali: f.next_follow_up_at ? toPersianDigits(toJalali(f.next_follow_up_at)) : null,
     }));
 
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'export',
+      action: 'member_profile_view',
+      entityType: 'member',
+      entityId: memberId,
+      details: `مشاهده پرونده عضو #${memberId}`,
+    });
+
     return {
       status: 200,
       body: {
@@ -2063,6 +2393,15 @@ export async function handleApiRequest(
       INSERT INTO member_notes (member_id, staff_id, staff_name, body)
       VALUES (?, ?, ?, ?)
     `).run(memberId, staffId, staffName, noteBody);
+    logAudit({
+      userId: staffId,
+      actorName: staffName,
+      category: 'input',
+      action: 'note_create',
+      entityType: 'member',
+      entityId: memberId,
+      details: noteBody.slice(0, 140),
+    });
     const created = db.prepare('SELECT * FROM member_notes WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
     return {
       status: 201,
@@ -2111,6 +2450,15 @@ export async function handleApiRequest(
       INSERT INTO follow_ups (member_id, reason, outcome, next_follow_up_at, staff_id, staff_name)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(memberId, reason, outcome, nextDate, staffId, staffName);
+    logAudit({
+      userId: staffId,
+      actorName: staffName,
+      category: 'input',
+      action: 'followup_create',
+      entityType: 'member',
+      entityId: memberId,
+      details: `علت: ${reason} · نتیجه: ${outcome}${nextDate ? ` · پیگیری: ${nextDate}` : ''}`,
+    });
     const created = db.prepare('SELECT * FROM follow_ups WHERE id = ?').get(Number(info.lastInsertRowid)) as any;
     return {
       status: 201,
@@ -2409,6 +2757,51 @@ export async function handleApiRequest(
         message: 'نسخه پشتیبان دیتابیس با موفقیت ذخیره شد.',
       },
     };
+  }
+
+  if (endpoint === '/staff/audit-logs' && method === 'GET') {
+    if (session?.staffRole !== 'admin') {
+      return { status: 403, body: { success: false, message: 'گزارش کامل فعالیت‌ها فقط برای مدیر کل قابل مشاهده است.' } };
+    }
+    const categoryFilter = String(searchParams.get('category') || '').trim();
+    const limit = Math.min(300, Math.max(10, Number(searchParams.get('limit') || 150) || 150));
+    const whereSql = ['auth', 'export', 'input', 'admin'].includes(categoryFilter)
+      ? 'WHERE category = ?'
+      : '';
+    const rows = (
+      whereSql
+        ? db.prepare(`SELECT * FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ?`).all(categoryFilter, limit)
+        : db.prepare(`SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?`).all(limit)
+    ) as any[];
+
+    const formatted = rows.map((r) => {
+      const cat: AuditCategory =
+        r.category === 'auth' || r.category === 'export' || r.category === 'input' || r.category === 'admin'
+          ? r.category
+          : r.action.includes('login') || r.action.includes('logout')
+            ? 'auth'
+            : r.action.includes('export') || r.action.includes('download') || r.action.includes('view')
+              ? 'export'
+              : r.action.startsWith('staff_') || r.action.startsWith('db_')
+                ? 'admin'
+                : 'input';
+      return {
+        id: r.id,
+        user_id: r.user_id,
+        actor_name: r.actor_name || (r.user_id === 0 ? 'مدیر کل' : r.user_id ? `کاربر #${r.user_id}` : 'سیستم'),
+        category: cat,
+        action: r.action,
+        action_label: AUDIT_ACTION_LABELS[r.action] || r.action,
+        entity_type: r.entity_type,
+        entity_id: r.entity_id,
+        details: r.details,
+        created_at: r.created_at,
+        created_at_jalali: toPersianDigits(toJalali(String(r.created_at || '').slice(0, 10))),
+        time: String(r.created_at || '').slice(11, 16),
+      };
+    });
+
+    return { status: 200, body: { success: true, data: formatted } };
   }
 
   return { status: 404, body: { success: false, message: `Endpoint not found: ${method} ${endpoint}` } };

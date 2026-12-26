@@ -12,6 +12,7 @@ import { StaffRegistrationsManager } from '../components/staff/StaffRegistration
 import { StaffOverview } from '../components/staff/StaffOverview';
 import { StaffRetention } from '../components/staff/StaffRetention';
 import { StaffAccountsManager } from '../components/staff/StaffAccountsManager';
+import { StaffAuditLogs } from '../components/staff/StaffAuditLogs';
 import { MemberProfileDrawer, FollowUpReason } from '../components/staff/MemberProfileDrawer';
 import { Card, CardHeader, CardContent } from '../components/ui/Card';
 import { Alert } from '../components/ui/Alert';
@@ -34,7 +35,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts' | 'audit'>('scanner');
   const [profileDrawer, setProfileDrawer] = useState<{ memberId: number | null; reason: FollowUpReason }>({
     memberId: null,
     reason: 'manual',
@@ -114,6 +115,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   };
 
   const handleStaffLogout = () => {
+    // Report logout while the staff Bearer token is still present so audit_logs captures exact logout time
+    api.post('/auth/staff-logout', {}).catch(() => {});
     api.setStaffToken(null);
     setStaffAuthed(false);
     setStaffDisplayName('');
@@ -346,7 +349,12 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
-                ...(staffRole === 'admin' ? [{ id: 'accounts', label: 'کدهای ورود' }] : []),
+                ...(staffRole === 'admin'
+                  ? [
+                      { id: 'accounts', label: 'کدهای ورود' },
+                      { id: 'audit', label: 'گزارش فعالیت‌ها' },
+                    ]
+                  : []),
               ].map((tab) => {
                 const active = activeTab === tab.id;
                 return (
@@ -446,6 +454,10 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
               {activeTab === 'accounts' && staffRole === 'admin' && (
                 <StaffAccountsManager />
+              )}
+
+              {activeTab === 'audit' && staffRole === 'admin' && (
+                <StaffAuditLogs />
               )}
 
               {activeTab === 'plans' && (

@@ -401,6 +401,7 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_reg_status_created ON membership_registrations(status, created_at);
     CREATE INDEX IF NOT EXISTS idx_notes_member ON member_notes(member_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_followups_member ON follow_ups(member_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
   `);
 
   // Idempotent column migrations for existing databases
@@ -421,6 +422,13 @@ export function initDatabase(): void {
   const staffCols = (db.prepare('PRAGMA table_info(staff_users)').all() as Array<{ name: string }>).map((c) => c.name);
   if (!staffCols.includes('session_version')) {
     db.exec('ALTER TABLE staff_users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;');
+  }
+  const auditCols = (db.prepare('PRAGMA table_info(audit_logs)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!auditCols.includes('actor_name')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN actor_name TEXT DEFAULT NULL;');
+  }
+  if (!auditCols.includes('category')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN category TEXT DEFAULT NULL;');
   }
 
   seedInitialData();

@@ -22,7 +22,7 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-const { handleApiRequest, runDailyReminders, verifySessionToken } = await import('./app.ts');
+const { handleApiRequest, runDailyReminders, verifySessionToken, logAudit } = await import('./app.ts');
 const { BACKUPS_DIR, createDatabaseBackup, listDatabaseBackups } = await import('./db.ts');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
@@ -95,6 +95,14 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const stat = fs.statSync(fullPath);
+      logAudit({
+        userId: session.id,
+        actorName: session.staffName || 'پرسنل پذیرش',
+        category: 'export',
+        action: 'db_backup_download',
+        entityType: 'database',
+        details: `${filename} (${stat.size} bytes)`,
+      });
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${filename}"`,

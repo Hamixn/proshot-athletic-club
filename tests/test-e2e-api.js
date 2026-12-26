@@ -779,4 +779,32 @@ assert.strictEqual(newLogin.body.display_name, 'خانم درنا نیازی');
 await handleApiRequest('POST', `/api/v1/staff/accounts/${dorna.id}/pin`, new URLSearchParams(), { pin: '111222' }, staffAuthHeader);
 console.log('✅ 18. Staff PIN Management (Temp Disable, Instant Revocation, PIN Change & Admin RBAC): Verified');
 
+// 19. Verify Complete Audit Logging (Logins, Logouts, Data Taken Out, Data Input & Admin-Only Log Viewer)
+const dornaRes = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '111222' });
+const dornaHeader = `Bearer ${dornaRes.body.token}`;
+await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, dornaHeader);
+await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: 'تست لاگ ورود اطلاعات' }, dornaHeader);
+await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, dornaHeader);
+await handleApiRequest('POST', '/api/v1/auth/staff-logout', new URLSearchParams(), {}, dornaHeader);
+await handleApiRequest('POST', '/api/v1/auth/logout', new URLSearchParams(), {}, authHeader);
+
+// Receptionist must NOT read full audit logs or export audit_logs CSV
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams(), {}, dornaHeader)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=audit_logs'), {}, dornaHeader)).status, 403);
+
+const auditRes = await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams('limit=50'), {}, staffAuthHeader);
+assert.strictEqual(auditRes.status, 200);
+const actions = auditRes.body.data.map((l) => l.action);
+assert.ok(actions.includes('staff_login'), 'staff_login must be logged');
+assert.ok(actions.includes('staff_logout'), 'staff_logout must be logged');
+assert.ok(actions.includes('member_logout'), 'member_logout must be logged');
+assert.ok(actions.includes('member_profile_view'), 'member_profile_view (info taken out) must be logged');
+assert.ok(actions.includes('data_export'), 'data_export (CSV taken out) must be logged');
+assert.ok(actions.includes('note_create'), 'note_create (info input) must be logged');
+
+const auditCsv = await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=audit_logs'), {}, staffAuthHeader);
+assert.strictEqual(auditCsv.status, 200);
+assert.ok(auditCsv.body.csv.includes('staff_logout'));
+console.log('✅ 19. Complete Audit Logs (Login, Logout, Info Input/Output & Admin RBAC): Verified');
+
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');
