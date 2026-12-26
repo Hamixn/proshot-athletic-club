@@ -26,16 +26,24 @@ interface StaffCheckinProps {
   onBackToSite?: () => void;
 }
 
+type StaffRoleType = 'super_admin' | 'branch_manager' | 'branch_reporter' | 'trainer' | 'receptionist';
+type StaffTabId = 'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts' | 'audit';
+
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [staffAuthed, setStaffAuthed] = useState<boolean>(() => Boolean(api.getStaffToken()));
   const [staffDisplayName, setStaffDisplayName] = useState<string>('');
-  const [staffRole, setStaffRole] = useState<'admin' | 'receptionist'>('receptionist');
+  const [staffRole, setStaffRole] = useState<StaffRoleType>('receptionist');
+  const [staffRoleLabel, setStaffRoleLabel] = useState<string>('');
+  const [allowedTabs, setAllowedTabs] = useState<StaffTabId[]>([
+    'scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers',
+  ]);
+  const [lockedBranchId, setLockedBranchId] = useState<number | null>(null);
   const [staffPin, setStaffPin] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts' | 'audit'>('scanner');
+  const [activeTab, setActiveTab] = useState<StaffTabId>('scanner');
   const [profileDrawer, setProfileDrawer] = useState<{ memberId: number | null; reason: FollowUpReason }>({
     memberId: null,
     reason: 'manual',
@@ -50,24 +58,57 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [careerApps, setCareerApps] = useState<any[]>([]);
   const [loadingCareers, setLoadingCareers] = useState(false);
 
+  const applyStaffSessionMeta = (res: {
+    display_name?: string;
+    staff_role?: string;
+    staff_role_label?: string;
+    branch_id?: number | null;
+    allowed_tabs?: string[];
+  }) => {
+    if (res.display_name) setStaffDisplayName(res.display_name);
+    if (res.staff_role) {
+      const normalized = res.staff_role === 'admin' ? 'super_admin' : (res.staff_role as StaffRoleType);
+      setStaffRole(normalized);
+    }
+    if (res.staff_role_label) setStaffRoleLabel(res.staff_role_label);
+    const nextBranch = typeof res.branch_id === 'number' ? res.branch_id : null;
+    setLockedBranchId(nextBranch);
+    if (nextBranch) setSelectedBranchId(nextBranch);
+    if (Array.isArray(res.allowed_tabs) && res.allowed_tabs.length > 0) {
+      const tabs = res.allowed_tabs as StaffTabId[];
+      setAllowedTabs(tabs);
+      setActiveTab((curr) => (tabs.includes(curr) ? curr : tabs[0]));
+    }
+  };
+
   useEffect(() => {
     if (!staffAuthed) return;
-    api.get<{ success: boolean; display_name?: string; staff_role?: 'admin' | 'receptionist' }>('/auth/staff-me')
+    api.get<{
+      success: boolean;
+      display_name?: string;
+      staff_role?: string;
+      staff_role_label?: string;
+      branch_id?: number | null;
+      allowed_tabs?: string[];
+    }>('/auth/staff-me')
       .then((res) => {
-        if (res?.display_name) setStaffDisplayName(res.display_name);
-        if (res?.staff_role) setStaffRole(res.staff_role);
+        applyStaffSessionMeta(res);
+        if (!res.allowed_tabs || res.allowed_tabs.includes('registrations')) {
+          api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
+            .then((r) => {
+              if (typeof r?.pending_count === 'number') setPendingRegsCount(r.pending_count);
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         api.setStaffToken(null);
         setStaffAuthed(false);
         setStaffDisplayName('');
         setStaffRole('receptionist');
+        setStaffRoleLabel('');
+        setLockedBranchId(null);
       });
-    api.get<{ success: boolean; pending_count?: number }>('/staff/registrations?status=pending')
-      .then((res) => {
-        if (typeof res?.pending_count === 'number') setPendingRegsCount(res.pending_count);
-      })
-      .catch(() => {});
   }, [staffAuthed]);
 
   useEffect(() => {
@@ -76,17 +117,21 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
       .then((res) => {
         const allowedIds = window.proshotMC?.branches || [];
         const all: Branch[] = res.branches || [];
-        const filtered = allowedIds.length > 0
+        let filtered = allowedIds.length > 0
           ? all.filter((b) => allowedIds.includes(b.id))
           : all;
+        if (lockedBranchId) {
+          const locked = filtered.filter((b) => b.id === lockedBranchId);
+          if (locked.length > 0) filtered = locked;
+        }
 
         setBranches(filtered);
         if (filtered.length > 0) {
-          setSelectedBranchId(filtered[0].id);
+          setSelectedBranchId(lockedBranchId || filtered[0].id);
         }
       })
       .catch((err) => setError(err.message));
-  }, [staffAuthed]);
+  }, [staffAuthed, lockedBranchId]);
 
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,14 +142,21 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     }
     setAuthLoading(true);
     try {
-      const res = await api.post<{ success: boolean; token: string; display_name?: string; staff_role?: 'admin' | 'receptionist' }>('/auth/staff-login', {
+      const res = await api.post<{
+        success: boolean;
+        token: string;
+        display_name?: string;
+        staff_role?: string;
+        staff_role_label?: string;
+        branch_id?: number | null;
+        allowed_tabs?: string[];
+      }>('/auth/staff-login', {
         pin: staffPin.trim(),
       });
       if (res.token) {
         api.setStaffToken(res.token);
         setStaffPin('');
-        if (res.display_name) setStaffDisplayName(res.display_name);
-        if (res.staff_role) setStaffRole(res.staff_role);
+        applyStaffSessionMeta(res);
         setStaffAuthed(true);
       }
     } catch (err: any) {
@@ -121,6 +173,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
     setStaffAuthed(false);
     setStaffDisplayName('');
     setStaffRole('receptionist');
+    setStaffRoleLabel('');
+    setLockedBranchId(null);
     setActiveTab('scanner');
     setResult(null);
     setError(null);
@@ -281,6 +335,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
             >
               {isPremium ? 'واحد پذیرش شعبه پریمیوم — شیراز' : 'واحد پذیرش شعب پروشات — شیراز'}
               {staffDisplayName ? ` · ${staffDisplayName}` : ''}
+              {staffRoleLabel ? ` (${staffRoleLabel})` : ''}
             </span>
             <h2 className="text-xl font-black text-[#EDE8DF]">
               {currentBranch?.name || 'واحد پذیرش باشگاه پروشات'}
@@ -295,7 +350,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
               <div className="relative">
                 <select
                   id="staff-branch-select"
-                  className="min-h-[44px] appearance-none bg-[#0A0A0B] border border-[#EDE8DF]/20 hover:border-[#EDE8DF]/35 rounded-[2px] pr-3.5 pl-9 py-2 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A] focus:ring-2 focus:ring-[#C9A96A]/35 cursor-pointer"
+                  disabled={lockedBranchId !== null}
+                  className="min-h-[44px] appearance-none bg-[#0A0A0B] border border-[#EDE8DF]/20 hover:border-[#EDE8DF]/35 rounded-[2px] pr-3.5 pl-9 py-2 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A] focus:ring-2 focus:ring-[#C9A96A]/35 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                   value={selectedBranchId || ''}
                   onChange={(e) => setSelectedBranchId(Number(e.target.value))}
                 >
@@ -339,7 +395,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
               aria-label="بخش‌های پنل پذیرش"
               className="grid grid-cols-3 sm:grid-cols-5 border-b border-[#EDE8DF]/12"
             >
-              {[
+              {([
                 { id: 'scanner', label: 'اسکن بارکد' },
                 { id: 'lookup', label: 'جستجوی عضو' },
                 { id: 'today', label: 'حاضرین امروز' },
@@ -349,18 +405,16 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
-                ...(staffRole === 'admin'
-                  ? [
-                      { id: 'accounts', label: 'کدهای ورود' },
-                      { id: 'audit', label: 'گزارش فعالیت‌ها' },
-                    ]
-                  : []),
-              ].map((tab) => {
+                { id: 'accounts', label: 'کدهای ورود' },
+                { id: 'audit', label: 'گزارش فعالیت‌ها' },
+              ] as Array<{ id: StaffTabId; label: string; badge?: number }>)
+                .filter((tab) => allowedTabs.includes(tab.id))
+                .map((tab) => {
                 const active = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id as any)}
+                    onClick={() => setActiveTab(tab.id)}
                     className={`min-h-[44px] py-3.5 px-1.5 text-center transition-colors relative cursor-pointer inline-flex items-center justify-center gap-1 ${
                       active ? 'text-[#EDE8DF]' : 'text-[#8A857B] hover:text-[#EDE8DF]'
                     }`}
@@ -389,6 +443,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                   branchId={selectedBranchId || 1}
                   onSelectMember={handleManualCheckin}
                   onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'manual' })}
+                  canCheckin={staffRole !== 'trainer'}
                   loading={loading}
                 />
               )}
@@ -447,16 +502,19 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
 
               {activeTab === 'overview' && (
                 <StaffOverview
-                  onOpenProfile={(memberId) => setProfileDrawer({ memberId, reason: 'expiring' })}
-                  onOpenRetention={() => setActiveTab('retention')}
+                  branchId={selectedBranchId}
+                  isScopedBranch={lockedBranchId !== null || staffRole === 'branch_reporter' || staffRole === 'branch_manager'}
+                  canExportCareers={staffRole !== 'branch_reporter'}
+                  onOpenProfile={staffRole !== 'branch_reporter' ? (memberId) => setProfileDrawer({ memberId, reason: 'expiring' }) : undefined}
+                  onOpenRetention={allowedTabs.includes('retention') ? () => setActiveTab('retention') : undefined}
                 />
               )}
 
-              {activeTab === 'accounts' && staffRole === 'admin' && (
+              {activeTab === 'accounts' && staffRole === 'super_admin' && (
                 <StaffAccountsManager />
               )}
 
-              {activeTab === 'audit' && staffRole === 'admin' && (
+              {activeTab === 'audit' && staffRole === 'super_admin' && (
                 <StaffAuditLogs />
               )}
 

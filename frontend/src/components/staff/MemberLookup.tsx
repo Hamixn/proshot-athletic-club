@@ -9,6 +9,7 @@ interface MemberLookupProps {
   branchId: number;
   onSelectMember: (memberId: number) => Promise<void>;
   onOpenProfile?: (memberId: number) => void;
+  canCheckin?: boolean;
   loading: boolean;
 }
 
@@ -16,6 +17,7 @@ export const MemberLookup: React.FC<MemberLookupProps> = ({
   branchId,
   onSelectMember,
   onOpenProfile,
+  canCheckin = true,
   loading,
 }) => {
   const [query, setQuery] = useState('');
@@ -113,15 +115,17 @@ export const MemberLookup: React.FC<MemberLookupProps> = ({
                     پروفایل
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleSelectMember(m.id)}
-                  loading={loading && submittingMemberId === m.id}
-                  disabled={loading && submittingMemberId !== m.id}
-                >
-                  ثبت ورود
-                </Button>
+                {canCheckin && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleSelectMember(m.id)}
+                    loading={loading && submittingMemberId === m.id}
+                    disabled={loading && submittingMemberId !== m.id}
+                  >
+                    ثبت ورود
+                  </Button>
+                )}
               </div>
             </div>
           ))}

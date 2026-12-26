@@ -41,24 +41,112 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export type StaffRole =
+  | 'super_admin'
+  | 'branch_manager'
+  | 'branch_reporter'
+  | 'trainer'
+  | 'receptionist';
+
+const VALID_STAFF_ROLES = new Set<StaffRole>([
+  'super_admin',
+  'branch_manager',
+  'branch_reporter',
+  'trainer',
+  'receptionist',
+]);
+
+export function normalizeStaffRole(raw?: string | null): StaffRole {
+  if (raw === 'admin' || raw === 'super_admin') return 'super_admin';
+  if (raw && VALID_STAFF_ROLES.has(raw as StaffRole)) return raw as StaffRole;
+  return 'receptionist';
+}
+
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  super_admin: 'مدیر کل',
+  branch_manager: 'مدیر شعبه',
+  branch_reporter: 'گزارش شعبه جداگانه',
+  trainer: 'مربی',
+  receptionist: 'پذیرش',
+};
+
+export const STAFF_ALLOWED_TABS: Record<StaffRole, string[]> = {
+  super_admin: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers', 'accounts', 'audit'],
+  branch_manager: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers'],
+  branch_reporter: ['overview', 'today', 'retention'],
+  trainer: ['plans', 'lookup'],
+  receptionist: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers'],
+};
+
+function checkStaffPermission(
+  staffRole: StaffRole,
+  method: string,
+  endpoint: string,
+  searchParams: URLSearchParams
+): string | null {
+  if (endpoint === '/auth/staff-me' || endpoint === '/auth/staff-logout') return null;
+  if (staffRole === 'super_admin') return null;
+
+  // Super-Admin-only governance routes
+  if (
+    endpoint.startsWith('/staff/accounts') ||
+    endpoint === '/staff/audit-logs' ||
+    endpoint.startsWith('/staff/backups') ||
+    endpoint === '/staff/cleanup-test-data' ||
+    endpoint === '/staff/members/import' ||
+    (endpoint === '/staff/export' && searchParams.get('type') === 'audit_logs')
+  ) {
+    return 'این بخش صرفاً در اختیار مدیر کل است.';
+  }
+
+  if (staffRole === 'branch_reporter') {
+    const isReadOnlyAllowed =
+      method === 'GET' &&
+      (endpoint === '/staff/overview' ||
+        endpoint === '/checkin/today' ||
+        endpoint === '/staff/retention' ||
+        (endpoint === '/staff/export' && ['members', 'attendance'].includes(String(searchParams.get('type') || ''))));
+    return isReadOnlyAllowed ? null : 'حساب گزارش شعبه فقط دسترسی خواندنی به گزارش و آمار شعبه دارد.';
+  }
+
+  if (staffRole === 'trainer') {
+    const isTrainerAllowed =
+      endpoint.startsWith('/staff/plans') ||
+      endpoint === '/checkin/search' ||
+      (method === 'GET' && /^\/staff\/members\/\d+\/profile$/.test(endpoint)) ||
+      (method === 'POST' && /^\/staff\/members\/\d+\/notes$/.test(endpoint));
+    return isTrainerAllowed ? null : 'دسترسی مربیان محدود به ثبت برنامه، جستجوی شاگردان و یادداشت تمرینی است.';
+  }
+
+  // branch_manager & receptionist have full operational access (branch_manager is additionally branch-scoped)
+  return null;
+}
+
 export interface SessionPayload {
   id: number;
   role: 'member' | 'staff';
   staffName?: string;
-  staffRole?: 'admin' | 'receptionist';
+  staffRole?: StaffRole;
+  staffBranchSlug?: string | null;
   sessionVersion?: number;
 }
 
 export function signSessionToken(
   subjectId: number,
   role: 'member' | 'staff' = 'member',
-  staffMeta?: { staffName?: string; staffRole?: 'admin' | 'receptionist'; sessionVersion?: number }
+  staffMeta?: {
+    staffName?: string;
+    staffRole?: StaffRole;
+    staffBranchSlug?: string | null;
+    sessionVersion?: number;
+  }
 ): string {
   const payload = JSON.stringify({
     mid: subjectId,
     role,
     ...(staffMeta?.staffName ? { sname: staffMeta.staffName } : {}),
     ...(staffMeta?.staffRole ? { srole: staffMeta.staffRole } : {}),
+    ...(staffMeta?.staffBranchSlug ? { sbranch: staffMeta.staffBranchSlug } : {}),
     ...(typeof staffMeta?.sessionVersion === 'number' ? { sv: staffMeta.sessionVersion } : {}),
     iat: Math.floor(Date.now() / 1000),
   });
@@ -87,7 +175,8 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
       id: parsed.mid,
       role,
       ...(typeof parsed.sname === 'string' ? { staffName: parsed.sname } : {}),
-      ...(parsed.srole === 'admin' || parsed.srole === 'receptionist' ? { staffRole: parsed.srole } : {}),
+      ...(typeof parsed.srole === 'string' ? { staffRole: normalizeStaffRole(parsed.srole) } : {}),
+      ...(typeof parsed.sbranch === 'string' ? { staffBranchSlug: parsed.sbranch } : {}),
       ...(typeof parsed.sv === 'number' ? { sessionVersion: parsed.sv } : {}),
     };
   } catch {
@@ -142,6 +231,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   staff_pin_change: 'تغییر کد ورود پرسنل',
   db_backup_manual: 'تهیه بکاپ دستی دیتابیس',
   db_backup_download: 'دانلود فایل دیتابیس بکاپ',
+  access_denied: 'تلاش دسترسی غیرمجاز به بخش محدود',
 };
 
 export function logAudit(entry: AuditInput): void {
@@ -474,11 +564,14 @@ export async function handleApiRequest(
   }
 
   // Require staff-role authentication for staff, admin, and turnstile check-in endpoints
+  let effectiveStaffRole: StaffRole = 'receptionist';
+  let scopedBranchId: number | null = null;
   if (
     endpoint.startsWith('/admin') ||
     endpoint.startsWith('/staff') ||
     endpoint.startsWith('/checkin') ||
-    endpoint === '/auth/staff-me'
+    endpoint === '/auth/staff-me' ||
+    endpoint === '/auth/staff-logout'
   ) {
     if (!session) {
       return { status: 401, body: { success: false, message: 'دسترسی غیرمجاز. لطفاً وارد سیستم پرسنلی شوید.' } };
@@ -488,12 +581,32 @@ export async function handleApiRequest(
     }
     // Enforce immediate session revocation when a staff account is disabled or its PIN is rotated
     if (session.id > 0) {
-      const liveStaff = db.prepare('SELECT is_active, session_version FROM staff_users WHERE id = ?').get(session.id) as
-        | { is_active: number; session_version: number }
+      const liveStaff = db.prepare('SELECT is_active, session_version, role, branch_slug FROM staff_users WHERE id = ?').get(session.id) as
+        | { is_active: number; session_version: number; role: string; branch_slug: string | null }
         | undefined;
       if (!liveStaff || !liveStaff.is_active || (session.sessionVersion ?? 1) !== liveStaff.session_version) {
         return { status: 401, body: { success: false, message: 'نشست شما لغو شده یا کد ورود تغییر کرده است. لطفاً دوباره وارد شوید.' } };
       }
+      effectiveStaffRole = normalizeStaffRole(liveStaff.role);
+      if (liveStaff.branch_slug && effectiveStaffRole !== 'super_admin') {
+        const bRow = db.prepare('SELECT id FROM branches WHERE slug = ?').get(liveStaff.branch_slug) as { id: number } | undefined;
+        scopedBranchId = bRow?.id ?? null;
+      }
+    } else {
+      effectiveStaffRole = normalizeStaffRole(session.staffRole || 'super_admin');
+    }
+
+    const deniedMsg = checkStaffPermission(effectiveStaffRole, method, endpoint, searchParams);
+    if (deniedMsg) {
+      logAudit({
+        userId: session.id,
+        actorName: session.staffName || STAFF_ROLE_LABELS[effectiveStaffRole],
+        category: 'admin',
+        action: 'access_denied',
+        entityType: 'rbac',
+        details: `${STAFF_ROLE_LABELS[effectiveStaffRole]} ← ${method} ${endpoint}`,
+      });
+      return { status: 403, body: { success: false, message: deniedMsg } };
     }
   }
 
@@ -505,24 +618,28 @@ export async function handleApiRequest(
       return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
     }
 
-    // Master manager PIN (backward-compatible with existing single-PIN login)
+    // Master manager PIN (backward-compatible emergency Super Admin PIN)
     if (!username && safeEqual(pin, STAFF_PIN)) {
-      const staffToken = signSessionToken(0, 'staff', { staffName: 'مدیر کل', staffRole: 'admin' });
-      logAudit({ userId: 0, actorName: 'مدیر کل', category: 'auth', action: 'staff_login', entityType: 'staff_user', details: 'ورود با کد مدیر کل' });
+      const staffToken = signSessionToken(0, 'staff', { staffName: 'مدیر کل', staffRole: 'super_admin' });
+      logAudit({ userId: 0, actorName: 'مدیر کل', category: 'auth', action: 'staff_login', entityType: 'staff_user', details: 'ورود با کد مدیر کل اصلی' });
       return {
         status: 200,
         body: {
           success: true,
           token: staffToken,
           role: 'staff',
-          staff_role: 'admin',
+          staff_role: 'super_admin',
+          staff_role_label: STAFF_ROLE_LABELS.super_admin,
+          branch_slug: null,
+          branch_id: null,
+          allowed_tabs: STAFF_ALLOWED_TABS.super_admin,
           display_name: 'مدیر کل',
           message: 'ورود مدیر کل به کنسول پرسنلی انجام شد.',
         },
       };
     }
 
-    // Individual receptionist accounts (PIN-only or username+PIN)
+    // Individual staff accounts across all 4 tiers (super_admin, branch_manager, branch_reporter, trainer, receptionist)
     const candidates = (
       username
         ? db.prepare('SELECT id, username, display_name, pin_hash, branch_slug, role, session_version FROM staff_users WHERE username = ? AND is_active = 1').all(username)
@@ -542,6 +659,10 @@ export async function handleApiRequest(
     }
 
     db.prepare(`UPDATE staff_users SET last_login_at = datetime('now') WHERE id = ?`).run(matched.id);
+    const staffRole: StaffRole = normalizeStaffRole(matched.role);
+    const matchedBranch = matched.branch_slug
+      ? (db.prepare('SELECT id, name FROM branches WHERE slug = ?').get(matched.branch_slug) as { id: number; name: string } | undefined)
+      : undefined;
     logAudit({
       userId: matched.id,
       actorName: matched.display_name,
@@ -549,12 +670,13 @@ export async function handleApiRequest(
       action: 'staff_login',
       entityType: 'staff_user',
       entityId: matched.id,
-      details: `شناسه: ${matched.username}`,
+      branchId: matchedBranch?.id ?? null,
+      details: `نقش: ${STAFF_ROLE_LABELS[staffRole]} · شناسه: ${matched.username}${matchedBranch ? ` · شعبه: ${matchedBranch.name}` : ''}`,
     });
-    const staffRole: 'admin' | 'receptionist' = matched.role === 'admin' ? 'admin' : 'receptionist';
     const staffToken = signSessionToken(matched.id, 'staff', {
       staffName: matched.display_name,
       staffRole,
+      staffBranchSlug: matched.branch_slug,
       sessionVersion: matched.session_version ?? 1,
     });
     return {
@@ -564,9 +686,13 @@ export async function handleApiRequest(
         token: staffToken,
         role: 'staff',
         staff_role: staffRole,
+        staff_role_label: STAFF_ROLE_LABELS[staffRole],
+        branch_slug: matched.branch_slug || null,
+        branch_id: matchedBranch?.id ?? null,
+        allowed_tabs: STAFF_ALLOWED_TABS[staffRole],
         username: matched.username,
         display_name: matched.display_name,
-        message: `ورود ${matched.display_name} با موفقیت انجام شد.`,
+        message: `ورود ${matched.display_name} (${STAFF_ROLE_LABELS[staffRole]}) با موفقیت انجام شد.`,
       },
     };
   }
@@ -580,6 +706,8 @@ export async function handleApiRequest(
         action: 'staff_logout',
         entityType: 'staff_user',
         entityId: session.id,
+        branchId: scopedBranchId,
+        details: `نقش: ${STAFF_ROLE_LABELS[effectiveStaffRole]}`,
       });
     }
     return { status: 200, body: { success: true, message: 'خروج با موفقیت ثبت شد.' } };
@@ -593,7 +721,11 @@ export async function handleApiRequest(
         authenticated: true,
         role: 'staff',
         id: session?.id ?? 0,
-        staff_role: session?.staffRole || 'admin',
+        staff_role: effectiveStaffRole,
+        staff_role_label: STAFF_ROLE_LABELS[effectiveStaffRole],
+        branch_slug: session?.staffBranchSlug || null,
+        branch_id: scopedBranchId,
+        allowed_tabs: STAFF_ALLOWED_TABS[effectiveStaffRole],
         display_name: session?.staffName || 'پرسنل پذیرش',
       },
     };
@@ -1241,7 +1373,7 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/checkin/today' && method === 'GET') {
-    const branchId = Number(searchParams.get('branch_id') || 1);
+    const branchId = scopedBranchId ?? Number(searchParams.get('branch_id') || 1);
     const targetDate = searchParams.get('date') || new Date().toISOString().slice(0, 10);
     const rows = db.prepare(`
       SELECT a.*, b.name as branch_name, b.slug as branch_slug, m.first_name, m.last_name, m.mobile
@@ -1582,32 +1714,71 @@ export async function handleApiRequest(
   if (endpoint === '/staff/overview' && method === 'GET') {
     const todayIso = new Date().toISOString().slice(0, 10);
     const in7DaysIso = addDaysIso(todayIso, 7);
+    const requestedBranchId = Number(searchParams.get('branch_id') || 0) || null;
+    const effectiveBranchId = scopedBranchId ?? requestedBranchId;
+    const scopedBranchRow = effectiveBranchId
+      ? (db.prepare('SELECT id, name FROM branches WHERE id = ?').get(effectiveBranchId) as { id: number; name: string } | undefined)
+      : undefined;
 
-    const totalMembers = (db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number }).cnt;
-    const activeMemberships = (db.prepare(`
-      SELECT COUNT(*) as cnt FROM memberships WHERE is_current = 1 AND status = 'active' AND expires_at >= ?
-    `).get(todayIso) as { cnt: number }).cnt;
-    const pendingRegistrations = (db.prepare(`
-      SELECT COUNT(*) as cnt FROM membership_registrations WHERE status = 'pending'
-    `).get() as { cnt: number }).cnt;
-    const todayCheckins = (db.prepare(`
-      SELECT COUNT(*) as cnt FROM attendance WHERE check_date = ?
-    `).get(todayIso) as { cnt: number }).cnt;
+    const totalMembers = effectiveBranchId
+      ? (db.prepare(`
+          SELECT COUNT(*) as cnt FROM members
+          WHERE home_branch_id = ? OR id IN (SELECT member_id FROM memberships WHERE branch_id = ?)
+        `).get(effectiveBranchId, effectiveBranchId) as { cnt: number }).cnt
+      : (db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number }).cnt;
+    const activeMemberships = effectiveBranchId
+      ? (db.prepare(`
+          SELECT COUNT(*) as cnt FROM memberships WHERE is_current = 1 AND status = 'active' AND expires_at >= ? AND branch_id = ?
+        `).get(todayIso, effectiveBranchId) as { cnt: number }).cnt
+      : (db.prepare(`
+          SELECT COUNT(*) as cnt FROM memberships WHERE is_current = 1 AND status = 'active' AND expires_at >= ?
+        `).get(todayIso) as { cnt: number }).cnt;
+    const pendingRegistrations = effectiveBranchId
+      ? (db.prepare(`
+          SELECT COUNT(*) as cnt FROM membership_registrations WHERE status = 'pending' AND branch_id = ?
+        `).get(effectiveBranchId) as { cnt: number }).cnt
+      : (db.prepare(`
+          SELECT COUNT(*) as cnt FROM membership_registrations WHERE status = 'pending'
+        `).get() as { cnt: number }).cnt;
+    const todayCheckins = effectiveBranchId
+      ? (db.prepare(`
+          SELECT COUNT(*) as cnt FROM attendance WHERE check_date = ? AND branch_id = ?
+        `).get(todayIso, effectiveBranchId) as { cnt: number }).cnt
+      : (db.prepare(`
+          SELECT COUNT(*) as cnt FROM attendance WHERE check_date = ?
+        `).get(todayIso) as { cnt: number }).cnt;
     const careersCount = (db.prepare('SELECT COUNT(*) as cnt FROM career_applications').get() as { cnt: number }).cnt;
 
-    const expiringRows = db.prepare(`
-      SELECT ms.id, ms.member_id, ms.plan_name, ms.expires_at, b.name as branch_name,
-             m.first_name, m.last_name, m.mobile
-      FROM memberships ms
-      JOIN members m ON m.id = ms.member_id
-      LEFT JOIN branches b ON b.id = ms.branch_id
-      WHERE ms.is_current = 1
-        AND ms.status = 'active'
-        AND ms.expires_at >= ?
-        AND ms.expires_at <= ?
-      ORDER BY ms.expires_at ASC
-      LIMIT 50
-    `).all(todayIso, in7DaysIso) as any[];
+    const expiringRows = (
+      effectiveBranchId
+        ? db.prepare(`
+            SELECT ms.id, ms.member_id, ms.plan_name, ms.expires_at, b.name as branch_name,
+                   m.first_name, m.last_name, m.mobile
+            FROM memberships ms
+            JOIN members m ON m.id = ms.member_id
+            LEFT JOIN branches b ON b.id = ms.branch_id
+            WHERE ms.is_current = 1
+              AND ms.status = 'active'
+              AND ms.expires_at >= ?
+              AND ms.expires_at <= ?
+              AND ms.branch_id = ?
+            ORDER BY ms.expires_at ASC
+            LIMIT 50
+          `).all(todayIso, in7DaysIso, effectiveBranchId)
+        : db.prepare(`
+            SELECT ms.id, ms.member_id, ms.plan_name, ms.expires_at, b.name as branch_name,
+                   m.first_name, m.last_name, m.mobile
+            FROM memberships ms
+            JOIN members m ON m.id = ms.member_id
+            LEFT JOIN branches b ON b.id = ms.branch_id
+            WHERE ms.is_current = 1
+              AND ms.status = 'active'
+              AND ms.expires_at >= ?
+              AND ms.expires_at <= ?
+            ORDER BY ms.expires_at ASC
+            LIMIT 50
+          `).all(todayIso, in7DaysIso)
+    ) as any[];
 
     const nowMs = Date.now();
     const expiringSoon = expiringRows.map((r) => {
@@ -1629,6 +1800,8 @@ export async function handleApiRequest(
       status: 200,
       body: {
         success: true,
+        scoped_branch_id: scopedBranchRow?.id ?? null,
+        scoped_branch_name: scopedBranchRow?.name ?? null,
         stats: {
           total_members: totalMembers,
           active_memberships: activeMemberships,
@@ -1646,13 +1819,24 @@ export async function handleApiRequest(
     const todayIso = new Date().toISOString().slice(0, 10);
 
     if (exportType === 'members') {
-      const rows = db.prepare(`
-        SELECT m.id, m.first_name, m.last_name, m.mobile, m.date_of_birth, m.gender,
-               b.name as home_branch_name, m.created_at
-        FROM members m
-        LEFT JOIN branches b ON b.id = m.home_branch_id
-        ORDER BY m.id DESC
-      `).all() as any[];
+      const rows = (
+        scopedBranchId
+          ? db.prepare(`
+              SELECT m.id, m.first_name, m.last_name, m.mobile, m.date_of_birth, m.gender,
+                     b.name as home_branch_name, m.created_at
+              FROM members m
+              LEFT JOIN branches b ON b.id = m.home_branch_id
+              WHERE m.home_branch_id = ? OR EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.branch_id = ?)
+              ORDER BY m.id DESC
+            `).all(scopedBranchId, scopedBranchId)
+          : db.prepare(`
+              SELECT m.id, m.first_name, m.last_name, m.mobile, m.date_of_birth, m.gender,
+                     b.name as home_branch_name, m.created_at
+              FROM members m
+              LEFT JOIN branches b ON b.id = m.home_branch_id
+              ORDER BY m.id DESC
+            `).all()
+      ) as any[];
       const lines = [
         ['id', 'first_name', 'last_name', 'mobile', 'date_of_birth', 'gender', 'home_branch', 'created_at'].join(','),
         ...rows.map((r) => [r.id, r.first_name, r.last_name, r.mobile, r.date_of_birth || '', r.gender || '', r.home_branch_name || '', r.created_at].map(csvCell).join(',')),
@@ -1663,6 +1847,7 @@ export async function handleApiRequest(
         category: 'export',
         action: 'data_export',
         entityType: 'members',
+        branchId: scopedBranchId,
         details: `خروجی اکسل اعضا (${rows.length} رکورد)`,
       });
       return {
@@ -1672,15 +1857,28 @@ export async function handleApiRequest(
     }
 
     if (exportType === 'attendance') {
-      const rows = db.prepare(`
-        SELECT a.id, a.check_date, a.checked_in_at, a.method, a.result,
-               b.name as branch_name, m.first_name, m.last_name, m.mobile
-        FROM attendance a
-        LEFT JOIN branches b ON b.id = a.branch_id
-        LEFT JOIN members m ON m.id = a.member_id
-        ORDER BY a.id DESC
-        LIMIT 2000
-      `).all() as any[];
+      const rows = (
+        scopedBranchId
+          ? db.prepare(`
+              SELECT a.id, a.check_date, a.checked_in_at, a.method, a.result,
+                     b.name as branch_name, m.first_name, m.last_name, m.mobile
+              FROM attendance a
+              LEFT JOIN branches b ON b.id = a.branch_id
+              LEFT JOIN members m ON m.id = a.member_id
+              WHERE a.branch_id = ?
+              ORDER BY a.id DESC
+              LIMIT 2000
+            `).all(scopedBranchId)
+          : db.prepare(`
+              SELECT a.id, a.check_date, a.checked_in_at, a.method, a.result,
+                     b.name as branch_name, m.first_name, m.last_name, m.mobile
+              FROM attendance a
+              LEFT JOIN branches b ON b.id = a.branch_id
+              LEFT JOIN members m ON m.id = a.member_id
+              ORDER BY a.id DESC
+              LIMIT 2000
+            `).all()
+      ) as any[];
       const lines = [
         ['id', 'check_date', 'checked_in_at', 'branch', 'member_name', 'mobile', 'method', 'result'].join(','),
         ...rows.map((r) => [
@@ -1694,6 +1892,7 @@ export async function handleApiRequest(
         category: 'export',
         action: 'data_export',
         entityType: 'attendance',
+        branchId: scopedBranchId,
         details: `خروجی اکسل ترددها (${rows.length} رکورد)`,
       });
       return {
@@ -1723,7 +1922,7 @@ export async function handleApiRequest(
     }
 
     if (exportType === 'audit_logs') {
-      if (session?.staffRole !== 'admin') {
+      if (effectiveStaffRole !== 'super_admin') {
         return { status: 403, body: { success: false, message: 'خروجی گزارش فعالیت‌ها فقط برای مدیر کل مجاز است.' } };
       }
       const rows = db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 2000').all() as any[];
@@ -1931,7 +2130,7 @@ export async function handleApiRequest(
 
   if (endpoint === '/staff/registrations' && method === 'GET') {
     const statusFilter = String(searchParams.get('status') || 'all').trim();
-    const branchIdFilter = Number(searchParams.get('branch_id') || 0);
+    const branchIdFilter = scopedBranchId ?? Number(searchParams.get('branch_id') || 0);
     const clauses: string[] = [];
     const params: any[] = [];
 
@@ -2478,7 +2677,7 @@ export async function handleApiRequest(
     const listParam = String(searchParams.get('list') || 'expiring');
     const activeList: 'expiring' | 'inactive' | 'winback' =
       listParam === 'inactive' || listParam === 'winback' ? listParam : 'expiring';
-    const branchFilter = Number(searchParams.get('branch_id') || 0) || null;
+    const branchFilter = scopedBranchId ?? (Number(searchParams.get('branch_id') || 0) || null);
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const in7DaysIso = addDaysIso(todayIso, 7);
@@ -2608,28 +2807,46 @@ export async function handleApiRequest(
 
   // ── Staff Accounts & SQLite Backups ──
   if (endpoint === '/staff/accounts' && method === 'GET') {
-    if (session?.staffRole !== 'admin') {
+    if (effectiveStaffRole !== 'super_admin') {
       return { status: 403, body: { success: false, message: 'مدیریت کدهای ورود فقط برای مدیر کل فعال است.' } };
     }
     const rows = (db.prepare(`
-      SELECT id, username, display_name, branch_slug, role, is_active, last_login_at, created_at
-      FROM staff_users
-      ORDER BY id ASC
-    `).all() as any[]).map((r) => ({
-      ...r,
-      last_login_jalali: r.last_login_at ? toPersianDigits(toJalali(String(r.last_login_at).slice(0, 10))) : null,
-    }));
+      SELECT u.id, u.username, u.display_name, u.branch_slug, b.name as branch_name, u.role, u.is_active, u.last_login_at, u.created_at
+      FROM staff_users u
+      LEFT JOIN branches b ON b.slug = u.branch_slug
+      ORDER BY u.id ASC
+    `).all() as any[]).map((r) => {
+      const normalizedRole = normalizeStaffRole(r.role);
+      return {
+        ...r,
+        role: normalizedRole,
+        role_label: STAFF_ROLE_LABELS[normalizedRole],
+        last_login_jalali: r.last_login_at ? toPersianDigits(toJalali(String(r.last_login_at).slice(0, 10))) : null,
+      };
+    });
     return { status: 200, body: { success: true, data: rows } };
   }
 
   if (endpoint === '/staff/accounts' && method === 'POST') {
-    if (session?.staffRole !== 'admin') {
+    if (effectiveStaffRole !== 'super_admin') {
       return { status: 403, body: { success: false, message: 'ایجاد کاربر جدید فقط برای مدیر کل مجاز است.' } };
     }
     const displayName = String(body?.display_name || '').trim();
     const rawPin = toLatinDigits(String(body?.pin || '')).trim();
+    const requestedRole = body?.role ? normalizeStaffRole(String(body.role)) : 'receptionist';
+    const rawBranchSlug = String(body?.branch_slug || '').trim() || null;
     if (displayName.length < 2 || !/^\d{4,12}$/.test(rawPin)) {
       return { status: 400, body: { success: false, message: 'نام همکار (حداقل ۲ کاراکتر) و کد عددی ۴ تا ۱۲ رقمی الزامی است.' } };
+    }
+    let branchSlug: string | null = null;
+    let branchId: number | null = null;
+    if (rawBranchSlug && requestedRole !== 'super_admin') {
+      const bRow = db.prepare('SELECT id, slug FROM branches WHERE slug = ?').get(rawBranchSlug) as { id: number; slug: string } | undefined;
+      if (!bRow) {
+        return { status: 400, body: { success: false, message: 'شعبه انتخاب‌شده معتبر نیست.' } };
+      }
+      branchSlug = bRow.slug;
+      branchId = bRow.id;
     }
     if (safeEqual(rawPin, STAFF_PIN)) {
       return { status: 400, body: { success: false, message: 'این کد با رمز مدیر کل یکسان است. کد دیگری انتخاب کنید.' } };
@@ -2638,29 +2855,44 @@ export async function handleApiRequest(
     if (allStaff.some((u) => verifyStaffPin(rawPin, u.pin_hash))) {
       return { status: 409, body: { success: false, message: 'این کد قبلاً برای همکار دیگری ثبت شده است.' } };
     }
-    const uname = `staff_${Date.now().toString(36)}`;
+    const uname = `${requestedRole}_${Date.now().toString(36)}`;
     const info = db.prepare(`
-      INSERT INTO staff_users (username, display_name, pin_hash, role, is_active, session_version)
-      VALUES (?, ?, ?, 'receptionist', 1, 1)
-    `).run(uname, displayName, hashStaffPin(rawPin));
-    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_account_create', 'staff_user', ?, ?)`).run(
-      session?.id ?? 0,
-      Number(info.lastInsertRowid),
-      displayName
-    );
+      INSERT INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active, session_version)
+      VALUES (?, ?, ?, ?, ?, 1, 1)
+    `).run(uname, displayName, hashStaffPin(rawPin), branchSlug, requestedRole);
+    const createdId = Number(info.lastInsertRowid);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'مدیر کل',
+      category: 'admin',
+      action: 'staff_account_create',
+      entityType: 'staff_user',
+      entityId: createdId,
+      branchId,
+      details: `${displayName} · نقش: ${STAFF_ROLE_LABELS[requestedRole]}${branchSlug ? ` · شعبه: ${branchSlug}` : ''}`,
+    });
+    const createdRow = db.prepare(`
+      SELECT u.id, u.username, u.display_name, u.branch_slug, b.name as branch_name, u.role, u.is_active, u.last_login_at, u.created_at
+      FROM staff_users u
+      LEFT JOIN branches b ON b.slug = u.branch_slug
+      WHERE u.id = ?
+    `).get(createdId) as any;
     return {
       status: 201,
       body: {
         success: true,
-        account: db.prepare('SELECT id, username, display_name, branch_slug, role, is_active, last_login_at, created_at FROM staff_users WHERE id = ?').get(Number(info.lastInsertRowid)),
-        message: `کد ورود برای ${displayName} با موفقیت ایجاد شد.`,
+        account: {
+          ...createdRow,
+          role_label: STAFF_ROLE_LABELS[requestedRole],
+        },
+        message: `کد ورود برای ${displayName} (${STAFF_ROLE_LABELS[requestedRole]}) با موفقیت ایجاد شد.`,
       },
     };
   }
 
   const toggleStaffMatch = endpoint.match(/^\/staff\/accounts\/(\d+)\/toggle$/);
   if (toggleStaffMatch && method === 'POST') {
-    if (session?.staffRole !== 'admin') {
+    if (effectiveStaffRole !== 'super_admin') {
       return { status: 403, body: { success: false, message: 'تغییر وضعیت پرسنل فقط برای مدیر کل مجاز است.' } };
     }
     const staffId = Number(toggleStaffMatch[1]);
@@ -2673,12 +2905,15 @@ export async function handleApiRequest(
     const nextActive = typeof body?.is_active === 'boolean' ? (body.is_active ? 1 : 0) : existing.is_active ? 0 : 1;
     // Bump session_version so any active session is terminated immediately on disable
     db.prepare('UPDATE staff_users SET is_active = ?, session_version = session_version + 1 WHERE id = ?').run(nextActive, staffId);
-    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, ?, 'staff_user', ?, ?)`).run(
-      session?.id ?? 0,
-      nextActive ? 'staff_account_enable' : 'staff_account_disable',
-      staffId,
-      existing.display_name
-    );
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'مدیر کل',
+      category: 'admin',
+      action: nextActive ? 'staff_account_enable' : 'staff_account_disable',
+      entityType: 'staff_user',
+      entityId: staffId,
+      details: existing.display_name,
+    });
     return {
       status: 200,
       body: {
@@ -2693,7 +2928,7 @@ export async function handleApiRequest(
 
   const pinStaffMatch = endpoint.match(/^\/staff\/accounts\/(\d+)\/pin$/);
   if (pinStaffMatch && method === 'POST') {
-    if (session?.staffRole !== 'admin') {
+    if (effectiveStaffRole !== 'super_admin') {
       return { status: 403, body: { success: false, message: 'تغییر کد ورود پرسنل فقط برای مدیر کل مجاز است.' } };
     }
     const staffId = Number(pinStaffMatch[1]);
@@ -2718,11 +2953,15 @@ export async function handleApiRequest(
       hashStaffPin(newPin),
       staffId
     );
-    db.prepare(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES (?, 'staff_pin_change', 'staff_user', ?, ?)`).run(
-      session?.id ?? 0,
-      staffId,
-      existing.display_name
-    );
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'مدیر کل',
+      category: 'admin',
+      action: 'staff_pin_change',
+      entityType: 'staff_user',
+      entityId: staffId,
+      details: existing.display_name,
+    });
     return {
       status: 200,
       body: {
@@ -2760,7 +2999,7 @@ export async function handleApiRequest(
   }
 
   if (endpoint === '/staff/audit-logs' && method === 'GET') {
-    if (session?.staffRole !== 'admin') {
+    if (effectiveStaffRole !== 'super_admin') {
       return { status: 403, body: { success: false, message: 'گزارش کامل فعالیت‌ها فقط برای مدیر کل قابل مشاهده است.' } };
     }
     const categoryFilter = String(searchParams.get('category') || '').trim();

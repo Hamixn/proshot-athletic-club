@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { KeyRound, ShieldAlert, ShieldCheck, UserPlus, RefreshCw, Shuffle } from 'lucide-react';
 import { api } from '../../lib/api';
+import { SHIRAZ_BRANCHES } from '../../data/branches';
 import { toLatinDigits } from '../../lib/jalali';
 import { Card, CardHeader, CardContent } from '../ui/Card';
 import { Badge } from '../ui/Badge';
@@ -14,10 +15,21 @@ interface StaffAccountRow {
   username: string;
   display_name: string;
   role: string;
+  role_label?: string;
+  branch_slug?: string | null;
+  branch_name?: string | null;
   is_active: number;
   last_login_at: string | null;
   last_login_jalali: string | null;
 }
+
+const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'super_admin', label: 'مدیر کل (دسترسی کامل)' },
+  { value: 'branch_manager', label: 'مدیر شعبه' },
+  { value: 'branch_reporter', label: 'گزارش شعبه جداگانه (فقط خواندنی)' },
+  { value: 'trainer', label: 'مربی' },
+  { value: 'receptionist', label: 'پذیرش' },
+];
 
 function randomSixDigitPin(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -36,6 +48,8 @@ export const StaffAccountsManager: React.FC = () => {
   const [showAdd, setShowAdd] = useState(false);
   const [addName, setAddName] = useState('');
   const [addPin, setAddPin] = useState(() => randomSixDigitPin());
+  const [addRole, setAddRole] = useState('branch_manager');
+  const [addBranchSlug, setAddBranchSlug] = useState('');
   const [adding, setAdding] = useState(false);
 
   const loadAccounts = useCallback(async () => {
@@ -110,6 +124,8 @@ export const StaffAccountsManager: React.FC = () => {
       const res = await api.post<{ success: boolean; message?: string }>('/staff/accounts', {
         display_name: addName.trim(),
         pin: cleanPin,
+        role: addRole,
+        branch_slug: addRole === 'super_admin' ? null : (addBranchSlug || null),
       });
       setNotice(`${res?.message || 'همکار اضافه شد.'} (کد ورود: ${cleanPin})`);
       setAddName('');
@@ -155,13 +171,43 @@ export const StaffAccountsManager: React.FC = () => {
         />
 
         {showAdd && (
-          <form onSubmit={handleCreate} className="p-4 sm:p-5 border-b border-[#EDE8DF]/12 bg-[#0D0D10] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <form onSubmit={handleCreate} className="p-4 sm:p-5 border-b border-[#EDE8DF]/12 bg-[#0D0D10] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
             <Input
               label="نام و نام خانوادگی"
               placeholder="مثال: خانم مریم رضایی"
               value={addName}
               onChange={(e) => setAddName(e.target.value)}
             />
+            <div>
+              <label className="block text-[11px] font-bold text-[#EDE8DF]/80 mb-1.5">سطح دسترسی</label>
+              <select
+                value={addRole}
+                onChange={(e) => setAddRole(e.target.value)}
+                className="w-full min-h-[44px] bg-[#141418] border border-[#EDE8DF]/20 rounded-[2px] px-2.5 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A]"
+              >
+                {ROLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-[#141418] text-[#EDE8DF]">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[#EDE8DF]/80 mb-1.5">شعبه (اختیاری)</label>
+              <select
+                disabled={addRole === 'super_admin'}
+                value={addRole === 'super_admin' ? '' : addBranchSlug}
+                onChange={(e) => setAddBranchSlug(e.target.value)}
+                className="w-full min-h-[44px] bg-[#141418] border border-[#EDE8DF]/20 rounded-[2px] px-2.5 text-xs font-bold text-[#EDE8DF] focus:outline-none focus:border-[#C9A96A] disabled:opacity-40"
+              >
+                <option value="" className="bg-[#141418] text-[#EDE8DF]">همه شعب</option>
+                {SHIRAZ_BRANCHES.map((b) => (
+                  <option key={b.slug} value={b.slug} className="bg-[#141418] text-[#EDE8DF]">
+                    {b.shortName}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex items-end gap-1.5">
               <div className="flex-1">
                 <Input
@@ -207,6 +253,12 @@ export const StaffAccountsManager: React.FC = () => {
                         <span className="text-sm sm:text-base font-black text-[#EDE8DF]">
                           {acc.display_name}
                         </span>
+                        <Badge variant={acc.role === 'super_admin' ? 'gold' : acc.role === 'branch_reporter' ? 'info' : 'neutral'}>
+                          {acc.role_label || acc.role}
+                        </Badge>
+                        {acc.branch_name && (
+                          <Badge variant="neutral">{acc.branch_name}</Badge>
+                        )}
                         <Badge variant={active ? 'success' : 'danger'}>
                           {active ? (
                             <span className="inline-flex items-center gap-1">

@@ -28,11 +28,20 @@ interface ExpiringItem {
 }
 
 interface StaffOverviewProps {
+  branchId?: number | null;
+  isScopedBranch?: boolean;
+  canExportCareers?: boolean;
   onOpenProfile?: (memberId: number) => void;
   onOpenRetention?: () => void;
 }
 
-export const StaffOverview: React.FC<StaffOverviewProps> = ({ onOpenProfile, onOpenRetention }) => {
+export const StaffOverview: React.FC<StaffOverviewProps> = ({
+  branchId = null,
+  isScopedBranch = false,
+  canExportCareers = true,
+  onOpenProfile,
+  onOpenRetention,
+}) => {
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [expiring, setExpiring] = useState<ExpiringItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,11 +52,12 @@ export const StaffOverview: React.FC<StaffOverviewProps> = ({ onOpenProfile, onO
     setLoading(true);
     setError(null);
     try {
+      const qs = branchId && isScopedBranch ? `?branch_id=${branchId}` : '';
       const res = await api.get<{
         success: boolean;
         stats: OverviewStats;
         expiring_soon: ExpiringItem[];
-      }>('/staff/overview');
+      }>(`/staff/overview${qs}`);
       setStats(res.stats);
       setExpiring(res.expiring_soon || []);
     } catch (err: any) {
@@ -55,7 +65,7 @@ export const StaffOverview: React.FC<StaffOverviewProps> = ({ onOpenProfile, onO
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [branchId, isScopedBranch]);
 
   useEffect(() => {
     loadOverview();
@@ -208,7 +218,9 @@ export const StaffOverview: React.FC<StaffOverviewProps> = ({ onOpenProfile, onO
           {[
             { type: 'members' as const, label: 'خروجی لیست اعضا' },
             { type: 'attendance' as const, label: 'خروجی ترددها' },
-            { type: 'careers' as const, label: `خروجی استخدام (${toPersianDigits(stats?.careers_count ?? 0)})` },
+            ...(canExportCareers
+              ? [{ type: 'careers' as const, label: `خروجی استخدام (${toPersianDigits(stats?.careers_count ?? 0)})` }]
+              : []),
           ].map((btn) => (
             <button
               key={btn.type}

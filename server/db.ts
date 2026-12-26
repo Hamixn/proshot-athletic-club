@@ -491,49 +491,88 @@ function seedInitialData(): void {
     `).run();
   }
 
-  const staffCount = db.prepare('SELECT COUNT(*) as cnt FROM staff_users').get() as { cnt: number };
-  if (staffCount.cnt === 0) {
-    const isProd = process.env.NODE_ENV === 'production';
-    const defaults = [
-      {
-        username: 'reception1',
-        displayName: 'خانم درنا نیازی',
-        pin: (process.env.PROSHOT_RECEPTIONIST_1_PIN || (isProd ? '' : '111222')).trim(),
-        branchSlug: null as string | null,
-      },
-      {
-        username: 'reception2',
-        displayName: 'آقای هادی زارعی',
-        pin: (process.env.PROSHOT_RECEPTIONIST_2_PIN || (isProd ? '' : '333444')).trim(),
-        branchSlug: null as string | null,
-      },
-      {
-        username: 'reception3',
-        displayName: 'پویا پاک فطرت',
-        pin: (process.env.PROSHOT_RECEPTIONIST_3_PIN || (isProd ? '' : '555666')).trim(),
-        branchSlug: null as string | null,
-      },
-    ];
-    const insertStaff = db.prepare(`
-      INSERT OR IGNORE INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active, session_version)
-      VALUES (?, ?, ?, ?, 'receptionist', 1, 1)
-    `);
-    for (const acc of defaults) {
-      if (acc.pin) {
-        insertStaff.run(acc.username, acc.displayName, hashStaffPin(acc.pin), acc.branchSlug);
-      }
+  const isProd = process.env.NODE_ENV === 'production';
+  const seedStaffList = [
+    // 1. Two Super Admin accounts (مدیر کل ۱ و ۲)
+    {
+      username: 'super_admin_1',
+      displayName: 'مدیر کل ۱',
+      pin: (process.env.PROSHOT_SUPER_ADMIN_1_PIN || (isProd ? '' : '901101')).trim(),
+      branchSlug: null as string | null,
+      role: 'super_admin',
+    },
+    {
+      username: 'super_admin_2',
+      displayName: 'مدیر کل ۲',
+      pin: (process.env.PROSHOT_SUPER_ADMIN_2_PIN || (isProd ? '' : '902202')).trim(),
+      branchSlug: null as string | null,
+      role: 'super_admin',
+    },
+    // 2. Branch Manager sample account (مدیر شعبه)
+    {
+      username: 'branch_mgr_1',
+      displayName: 'مدیر شعبه (پریمیوم)',
+      pin: (process.env.PROSHOT_BRANCH_MANAGER_PIN || (isProd ? '' : '903303')).trim(),
+      branchSlug: 'premium' as string | null,
+      role: 'branch_manager',
+    },
+    // 3. Branch Reporter read-only account (گزارش شعبه جداگانه)
+    {
+      username: 'branch_rep_1',
+      displayName: 'گزارش شعبه (پریمیوم)',
+      pin: (process.env.PROSHOT_BRANCH_REPORTER_PIN || (isProd ? '' : '904404')).trim(),
+      branchSlug: 'premium' as string | null,
+      role: 'branch_reporter',
+    },
+    // 4. Trainer account (مربیان)
+    {
+      username: 'trainer_1',
+      displayName: 'مربی باشگاه',
+      pin: (process.env.PROSHOT_TRAINER_PIN || (isProd ? '' : '905505')).trim(),
+      branchSlug: null as string | null,
+      role: 'trainer',
+    },
+    // Existing 3 named receptionists
+    {
+      username: 'reception1',
+      displayName: 'خانم درنا نیازی',
+      pin: (process.env.PROSHOT_RECEPTIONIST_1_PIN || (isProd ? '' : '111222')).trim(),
+      branchSlug: null as string | null,
+      role: 'receptionist',
+    },
+    {
+      username: 'reception2',
+      displayName: 'آقای هادی زارعی',
+      pin: (process.env.PROSHOT_RECEPTIONIST_2_PIN || (isProd ? '' : '333444')).trim(),
+      branchSlug: null as string | null,
+      role: 'receptionist',
+    },
+    {
+      username: 'reception3',
+      displayName: 'پویا پاک فطرت',
+      pin: (process.env.PROSHOT_RECEPTIONIST_3_PIN || (isProd ? '' : '555666')).trim(),
+      branchSlug: null as string | null,
+      role: 'receptionist',
+    },
+  ];
+  const insertStaff = db.prepare(`
+    INSERT OR IGNORE INTO staff_users (username, display_name, pin_hash, branch_slug, role, is_active, session_version)
+    VALUES (?, ?, ?, ?, ?, 1, 1)
+  `);
+  for (const acc of seedStaffList) {
+    if (acc.pin) {
+      insertStaff.run(acc.username, acc.displayName, hashStaffPin(acc.pin), acc.branchSlug, acc.role);
     }
-  } else {
-    // Upgrade legacy generic display names to named receptionists without altering PINs/status
-    const renames: Array<[string, string, string]> = [
-      ['reception1', 'پذیرش ۱', 'خانم درنا نیازی'],
-      ['reception2', 'پذیرش ۲', 'آقای هادی زارعی'],
-      ['reception3', 'پذیرش ۳', 'پویا پاک فطرت'],
-    ];
-    const renameStmt = db.prepare('UPDATE staff_users SET display_name = ? WHERE username = ? AND display_name = ?');
-    for (const [uname, oldName, newName] of renames) {
-      renameStmt.run(newName, uname, oldName);
-    }
+  }
+  // Upgrade legacy generic display names to named receptionists without altering PINs/status
+  const renames: Array<[string, string, string]> = [
+    ['reception1', 'پذیرش ۱', 'خانم درنا نیازی'],
+    ['reception2', 'پذیرش ۲', 'آقای هادی زارعی'],
+    ['reception3', 'پذیرش ۳', 'پویا پاک فطرت'],
+  ];
+  const renameStmt = db.prepare('UPDATE staff_users SET display_name = ? WHERE username = ? AND display_name = ?');
+  for (const [uname, oldName, newName] of renames) {
+    renameStmt.run(newName, uname, oldName);
   }
 
   const memberCount = db.prepare('SELECT COUNT(*) as cnt FROM members').get() as { cnt: number };

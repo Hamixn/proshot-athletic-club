@@ -606,7 +606,7 @@ for (const [uname, pin, expectedName] of [
 
 const accountsRes = await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, staffAuthHeader);
 assert.strictEqual(accountsRes.status, 200);
-assert.strictEqual(accountsRes.body.data.length, 3);
+assert.ok(accountsRes.body.data.length >= 8, `Expected >= 8 seeded staff accounts, got ${accountsRes.body.data.length}`);
 assert.ok(accountsRes.body.data.every((a) => !('pin_hash' in a)), 'pin_hash must never be returned');
 
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {})).status, 401);
@@ -806,5 +806,86 @@ const auditCsv = await handleApiRequest('GET', '/api/v1/staff/export', new URLSe
 assert.strictEqual(auditCsv.status, 200);
 assert.ok(auditCsv.body.csv.includes('staff_logout'));
 console.log('✅ 19. Complete Audit Logs (Login, Logout, Info Input/Output & Admin RBAC): Verified');
+
+// 20. Verify 4-Tier Admin RBAC (2× Super Admin, Branch Manager, Branch Reporter, Trainer) + Scoping + Audit Trail
+const sa1 = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '901101' });
+const sa2 = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '902202' });
+const bm  = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '903303' });
+const br  = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '904404' });
+const tr  = await handleApiRequest('POST', '/api/v1/auth/staff-login', new URLSearchParams(), { pin: '905505' });
+
+assert.strictEqual(sa1.status, 200);
+assert.strictEqual(sa1.body.staff_role, 'super_admin');
+assert.strictEqual(sa2.status, 200);
+assert.strictEqual(sa2.body.staff_role, 'super_admin');
+assert.strictEqual(bm.status, 200);
+assert.strictEqual(bm.body.staff_role, 'branch_manager');
+assert.strictEqual(bm.body.branch_slug, 'premium');
+assert.strictEqual(br.status, 200);
+assert.strictEqual(br.body.staff_role, 'branch_reporter');
+assert.strictEqual(br.body.branch_slug, 'premium');
+assert.strictEqual(tr.status, 200);
+assert.strictEqual(tr.body.staff_role, 'trainer');
+
+const sa1H = `Bearer ${sa1.body.token}`;
+const sa2H = `Bearer ${sa2.body.token}`;
+const bmH  = `Bearer ${bm.body.token}`;
+const brH  = `Bearer ${br.body.token}`;
+const trH  = `Bearer ${tr.body.token}`;
+
+// Super Admin 1 & 2 both access governance routes and can create a branch-scoped reporter
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, sa1H)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams(), {}, sa2H)).status, 200);
+const newRep = await handleApiRequest('POST', '/api/v1/staff/accounts', new URLSearchParams(), {
+  display_name: 'گزارش تستی پلاس بانوان',
+  pin: '906606',
+  role: 'branch_reporter',
+  branch_slug: 'plus-women',
+}, sa1H);
+assert.strictEqual(newRep.status, 201);
+assert.strictEqual(newRep.body.account.role, 'branch_reporter');
+assert.strictEqual(newRep.body.account.branch_slug, 'plus-women');
+db.prepare('DELETE FROM staff_users WHERE id = ?').run(newRep.body.account.id);
+
+// Branch Manager: operational access allowed, governance blocked (403)
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, bmH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {}, bmH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams(), {}, bmH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, bmH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams(), {}, bmH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {}, bmH)).status, 403);
+
+// Branch Reporter: strictly read-only branch reports & members/attendance CSV
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, brH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/checkin/today', new URLSearchParams(), {}, brH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams(), {}, brH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=attendance'), {}, brH)).status, 200);
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/plans', new URLSearchParams(), { member_id: 101, title: 'x' }, brH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {}, brH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/careers', new URLSearchParams(), {}, brH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, brH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams(), {}, brH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, brH)).status, 403);
+
+// Trainer: search, profile, notes & plans only
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/checkin/search', new URLSearchParams(), { query: 'علیرضا' }, trH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, trH)).status, 200);
+const trNote = await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: 'یادداشت تمرینی تست مربی' }, trH);
+assert.strictEqual(trNote.status, 201);
+db.prepare('DELETE FROM member_notes WHERE id = ?').run(trNote.body.note.id);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/plans', new URLSearchParams('member_id=101'), {}, trH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, trH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {}, trH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=members'), {}, trH)).status, 403);
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/checkin/member', new URLSearchParams(), { member_id: 101, branch_id: 1 }, trH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, trH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams(), {}, trH)).status, 403);
+
+// Confirm denied attempts & all role logins were written to audit_logs
+const rbacAudit = await handleApiRequest('GET', '/api/v1/staff/audit-logs', new URLSearchParams('limit=100'), {}, sa1H);
+assert.ok(rbacAudit.body.data.some((l) => l.action === 'access_denied'), 'access_denied must be logged');
+assert.ok(rbacAudit.body.data.some((l) => l.action === 'staff_login' && l.actor_name === 'مدیر کل ۱'));
+assert.ok(rbacAudit.body.data.some((l) => l.action === 'staff_login' && l.details && l.details.includes('مربی')));
+console.log('✅ 20. Four-Tier Admin RBAC (2x Super Admin, Branch Manager, Branch Reporter, Trainer), Scoping & Audit Trail: Verified');
 
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');
