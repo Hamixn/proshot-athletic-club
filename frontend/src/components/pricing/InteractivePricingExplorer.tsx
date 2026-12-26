@@ -6,9 +6,10 @@ import {
   ServiceTier,
   PackageMonths,
   SERVICE_TIERS,
-  MONTHLY_SESSION_OPTIONS,
   PACKAGE_DURATIONS,
   getBranchPricingMatrix,
+  getMatrixTiers,
+  getMatrixSessionsForDuration,
   computePriceCell,
   ComputedPriceCell,
   formatToman,
@@ -44,21 +45,22 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
 }) => {
   const [months, setMonths] = useState<PackageMonths>(initialMonths);
   const [tier, setTier] = useState<ServiceTier>(initialTier);
-  const [premiumGroup, setPremiumGroup] = useState<'all' | 'short' | '3m' | '6m' | '12m'>('all');
+  const [premiumGroup, setPremiumGroup] = useState<'all' | 'short' | '3m' | '12m'>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const branch = SHIRAZ_BRANCHES.find((b) => b.slug === branchSlug) || SHIRAZ_BRANCHES[0];
   const matrix = getBranchPricingMatrix(branchSlug);
-  const activeTierMeta = SERVICE_TIERS.find((t) => t.id === tier) || SERVICE_TIERS[0];
+  const availableTiers = matrix ? getMatrixTiers(matrix) : SERVICE_TIERS;
+  const effectiveTier: ServiceTier = availableTiers.some((t) => t.id === tier) ? tier : availableTiers[0].id;
+  const activeTierMeta = availableTiers.find((t) => t.id === effectiveTier) || availableTiers[0];
   const activeDurationMeta = PACKAGE_DURATIONS.find((d) => d.months === months) || PACKAGE_DURATIONS[0];
   const branchInFestival = PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes(branchSlug);
 
   if (branchSlug === 'premium') {
-    const groups: Array<{ id: 'all' | 'short' | '3m' | '6m' | '12m'; label: string; sub?: string }> = [
+    const groups: Array<{ id: 'all' | 'short' | '3m' | '12m'; label: string; sub?: string }> = [
       { id: 'all', label: 'همه پکیج‌ها' },
       { id: 'short', label: 'تک و ۱–۲ ماهه' },
       { id: '3m', label: 'سه‌ماهه', sub: '۱۰٪ تخفیف' },
-      { id: '6m', label: 'شش‌ماهه', sub: '۱۵٪ تخفیف' },
       { id: '12m', label: 'یک‌ساله', sub: '۲۰٪ تخفیف' },
     ];
     const visiblePlans =
@@ -81,7 +83,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
               پکیج‌های رسمی پروشات پریمیوم
             </h4>
             <p className="text-[11px] sm:text-xs text-[#8A857B]">
-              Being VIP is a Lifestyle — شعبه پریمیوم مشمول جشنواره یلدا نمی‌باشد.
+              Being VIP is a Lifestyle — شعبه پریمیوم مشمول جشنواره یلدا نمی‌باشد. پکیج‌های شش‌ماهه تا پایان سال جاری عرضه نمی‌شوند.
             </p>
           </div>
           {branch.phone && !onSelectPlan && (
@@ -97,7 +99,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
         </div>
 
         {/* Duration Filter Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {groups.map((g) => {
             const active = premiumGroup === g.id;
             return (
@@ -202,7 +204,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
             استعلام تعرفه روز از پذیرش شعبه
           </h4>
           <p className="text-xs text-[#8A857B] leading-relaxed">
-            تعرفه دقیق دوره‌های ۱، ۲، ۳ و ۶ ماهه ({branch.genderLabel}) این شعبه به‌صورت مستقیم توسط پذیرش اعلام می‌شود.
+            تعرفه دقیق دوره‌های ۱، ۲ و ۳ ماهه ({branch.genderLabel}) این شعبه به‌صورت مستقیم توسط پذیرش اعلام می‌شود. پکیج‌های شش‌ماهه تا پایان سال جاری عرضه نمی‌شوند.
             {branchInFestival && ' این شعبه مشمول جشنواره ۳ ماهه (۱۶ و ۲۶ جلسه‌ای) است.'}
           </p>
         </div>
@@ -232,7 +234,8 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
     );
   }
 
-  const cells = MONTHLY_SESSION_OPTIONS.map((s) => computePriceCell(branchSlug, tier, s, months)!).filter(Boolean);
+  const visibleSessions = getMatrixSessionsForDuration(matrix, months);
+  const cells = visibleSessions.map((s) => computePriceCell(branchSlug, effectiveTier, s, months)!).filter(Boolean);
 
   return (
     <div
@@ -247,10 +250,10 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
             تعرفه شفاف و رسمی · {branch.name}
           </span>
           <h4 className="text-base sm:text-xl font-black text-[#F2EFE9]">
-            محاسبه‌گر تعاملی شهریه (۱ تا ۶ ماهه)
+            محاسبه‌گر تعاملی شهریه (۱ تا ۳ ماهه)
           </h4>
           <p className="text-[11px] sm:text-xs text-[#8A857B]">
-            مدت دوره و نوع مربیگری را انتخاب کنید تا قیمت نهایی، مبلغ تخفیف، جلسات هدیه و هزینه هر جلسه را شفاف ببینید.
+            مدت دوره و نوع مربیگری را انتخاب کنید تا قیمت نهایی، مبلغ تخفیف{matrix.hasBonusSessions === false ? '' : '، جلسات هدیه'} و هزینه هر جلسه را شفاف ببینید. پکیج‌های شش‌ماهه تا پایان سال جاری عرضه نمی‌شوند.
           </p>
         </div>
 
@@ -278,10 +281,16 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
         <span className="text-[11px] font-bold text-[#8A857B] block">
           ۱. انتخاب مدت دوره:
         </span>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {PACKAGE_DURATIONS.map((d) => {
             const active = months === d.months;
             const isFestMonth = branchInFestival && d.months === PROSHOT_FESTIVAL_CONFIG.eligibleMonths;
+            const perkText =
+              matrix.hasBonusSessions === false
+                ? d.discountPercent > 0
+                  ? `${toPersianDigits(d.discountPercent)}٪ تخفیف`
+                  : 'تعرفه پایه ماهانه'
+                : d.perkLabel || 'تعرفه پایه ماهانه';
             return (
               <button
                 key={d.months}
@@ -302,7 +311,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
                   )}
                 </div>
                 <span className={`text-[10px] font-bold ${active ? 'text-[#C9A96A]' : 'text-[#8A857B]'}`}>
-                  {d.perkLabel || 'تعرفه پایه ماهانه'}
+                  {perkText}
                 </span>
               </button>
             );
@@ -317,9 +326,9 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
             <span className="text-[11px] font-bold text-[#8A857B] block">
               ۲. انتخاب سطح خدمات:
             </span>
-            <div className="grid grid-cols-3 gap-2">
-              {SERVICE_TIERS.map((t) => {
-                const active = tier === t.id;
+            <div className={`grid gap-2 ${availableTiers.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              {availableTiers.map((t) => {
+                const active = effectiveTier === t.id;
                 return (
                   <button
                     key={t.id}
@@ -423,20 +432,20 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
             <thead>
               <tr className="bg-[#111114] border-b border-[#F2EFE9]/12 text-[#C9A96A]">
                 <th className="p-3 font-black">تعداد جلسات ({activeDurationMeta.label})</th>
-                {SERVICE_TIERS.map((t) => (
+                {availableTiers.map((t) => (
                   <th key={t.id} className="p-3 font-black">{t.label}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F2EFE9]/10 bg-[#070708]">
-              {MONTHLY_SESSION_OPTIONS.map((s) => {
+              {visibleSessions.map((s) => {
                 const fest = isFestivalEligible(branchSlug, months, s);
                 return (
                   <tr key={s} className={fest ? 'bg-[#C9A96A]/[0.06]' : ''}>
                     <td className="p-3 font-bold text-[#F2EFE9]">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span>{toPersianDigits(s)} جلسه</span>
-                        {activeDurationMeta.bonusSessions > 0 && (
+                        {matrix.hasBonusSessions !== false && activeDurationMeta.bonusSessions > 0 && (
                           <span className="text-[10px] text-[#8A857B]">
                             ({toPersianDigits(s * months + activeDurationMeta.bonusSessions)} کل)
                           </span>
@@ -448,7 +457,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
                         )}
                       </div>
                     </td>
-                    {SERVICE_TIERS.map((t) => {
+                    {availableTiers.map((t) => {
                       const cell = computePriceCell(branchSlug, t.id, s, months)!;
                       const isSel = Boolean(onSelectCell && selectedPlanId === cell.id);
                       return (

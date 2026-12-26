@@ -26,6 +26,7 @@ import {
   PROSHOT_FESTIVAL_CONFIG,
   computePriceCell,
   getBranchPricingMatrix,
+  getMatrixTiers,
   formatToman,
 } from '../data/plans';
 import { BrandLogo, resolveAssetPath } from '../components/ui/BrandLogo';
@@ -112,16 +113,25 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
 
   const selectedBranch =
     eligibleBranches.find((b) => b.slug === selectedSlug) || eligibleBranches[0];
-  const hasMatrix = Boolean(getBranchPricingMatrix(selectedSlug));
-  const activeTierMeta = SERVICE_TIERS.find((t) => t.id === selectedTier) || SERVICE_TIERS[0];
+  const matrix = getBranchPricingMatrix(selectedSlug);
+  const hasMatrix = Boolean(matrix);
+  const availableTiers = matrix ? getMatrixTiers(matrix) : SERVICE_TIERS;
+  const effectiveTier: ServiceTier = availableTiers.some((t) => t.id === selectedTier)
+    ? selectedTier
+    : availableTiers[0].id;
+  const activeTierMeta = availableTiers.find((t) => t.id === effectiveTier) || availableTiers[0];
 
-  const festivalCells = PROSHOT_FESTIVAL_CONFIG.eligibleSessions.map((sessions) => ({
-    sessions,
-    baseSessions: sessions * 3,
-    bonusSessions: 5,
-    totalSessions: sessions * 3 + 5,
-    cell: computePriceCell(selectedSlug, selectedTier, sessions, 3),
-  }));
+  const festivalCells = PROSHOT_FESTIVAL_CONFIG.eligibleSessions.map((sessions) => {
+    const cell = computePriceCell(selectedSlug, effectiveTier, sessions, 3);
+    const bonusSessions = cell ? cell.bonusSessions : (matrix?.hasBonusSessions === false ? 0 : 5);
+    return {
+      sessions,
+      baseSessions: sessions * 3,
+      bonusSessions,
+      totalSessions: cell ? cell.totalSessions : sessions * 3 + bonusSessions,
+      cell,
+    };
+  });
 
   const scrollToOffer = () => {
     const el = document.getElementById('festival-packages');
@@ -436,8 +446,8 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
 
               {hasMatrix && (
                 <div className="inline-flex border border-[#F2EFE9]/15 bg-[#0C0C0E] rounded-[2px] p-1 gap-1">
-                  {SERVICE_TIERS.map((t) => {
-                    const active = selectedTier === t.id;
+                  {availableTiers.map((t) => {
+                    const active = effectiveTier === t.id;
                     return (
                       <button
                         key={t.id}
@@ -487,7 +497,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                           <span>{isBestValue ? 'پرفروش‌ترین بسته جشنواره' : 'شامل جشنواره یلدا'}</span>
                         </span>
                         <span className="text-[11px] font-bold text-[#F5D99B]">
-                          ۱۱۰ روز اعتبار + ۵ جلسه هدیه
+                          {bonusSessions > 0 ? '۱۱۰ روز اعتبار + ۵ جلسه هدیه' : '۱۱۰ روز اعتبار (۲۰ روز هدیه جشنواره)'}
                         </span>
                       </div>
 
@@ -497,8 +507,14 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                           ۳ ماهه — {toPersianDigits(sessions)} جلسه در ماه
                         </h4>
                         <p className="text-xs text-[#8A857B] mt-1">
-                          مجموع <strong className="text-[#F2EFE9]">{toPersianDigits(totalSessions)} جلسه کل</strong> (
-                          {toPersianDigits(baseSessions)} جلسه + {toPersianDigits(bonusSessions)} جلسه هدیه)
+                          {bonusSessions > 0 ? (
+                            <>
+                              مجموع <strong className="text-[#F2EFE9]">{toPersianDigits(totalSessions)} جلسه کل</strong> (
+                              {toPersianDigits(baseSessions)} جلسه + {toPersianDigits(bonusSessions)} جلسه هدیه)
+                            </>
+                          ) : (
+                            <>مجموع <strong className="text-[#F2EFE9]">{toPersianDigits(baseSessions)} جلسه</strong> در ۳ ماه</>
+                          )}
                         </p>
                       </div>
 
@@ -535,7 +551,9 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                       {/* Included Festival Value Checklist */}
                       <ul className="space-y-2 text-xs text-[#F2EFE9]/90">
                         {[
-                          '۱۰٪ تخفیف دوره ۳ ماهه + ۵ جلسه تمرین هدیه',
+                          bonusSessions > 0
+                            ? '۱۰٪ تخفیف دوره ۳ ماهه + ۵ جلسه تمرین هدیه'
+                            : '۱۰٪ تخفیف دوره ۳ ماهه',
                           '۲۰ روز تمرین اضافه قطعی روی اشتراک',
                           '۱,۰۰۰,۰۰۰ تومان شارژ قطعی کافه یا رستوران',
                           '۱ شانس قرعه‌کشی ۲ بلیط کیش با هتل ۵ ستاره (۱۱ دی)',
@@ -705,7 +723,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
               onClick={() => setShowFullPricing((v) => !v)}
               className="w-full min-h-[48px] px-5 py-3 border border-[#F2EFE9]/15 bg-[#0C0C0E] hover:border-[#C9A96A]/50 rounded-[2px] flex items-center justify-between text-xs sm:text-sm font-black text-[#F2EFE9] cursor-pointer transition-colors"
             >
-              <span>مشاهده تعرفه همه دوره‌های {selectedBranch.shortName} (۱، ۲، ۳ و ۶ ماهه)</span>
+              <span>مشاهده تعرفه همه دوره‌های {selectedBranch.shortName} (۱، ۲ و ۳ ماهه)</span>
               {showFullPricing ? (
                 <ChevronUp className="w-4 h-4 text-[#C9A96A]" />
               ) : (
@@ -717,7 +735,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
               <InteractivePricingExplorer
                 branchSlug={selectedSlug}
                 initialMonths={3}
-                initialTier={selectedTier}
+                initialTier={effectiveTier}
               />
             )}
           </section>

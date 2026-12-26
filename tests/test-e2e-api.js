@@ -449,7 +449,15 @@ const otherUserAuth = `Bearer ${otherUserVerify.body.token}`;
 // Plans catalog check
 const catRes = await handleApiRequest('GET', '/api/v1/me/plans-catalog', new URLSearchParams(), {}, regUserAuth);
 assert.strictEqual(catRes.status, 200);
-assert.strictEqual(catRes.body.plans.length, 26, 'Expected 26 plans (10 official Premium 1405 + 4 per other branch)');
+assert.strictEqual(catRes.body.plans.length, 20, 'Expected 20 plans (8 active Premium 1405 + 3 per other branch; 6m paused)');
+
+// Reject paused 6-month plan ID at registration API boundary
+const pausedSixMonthRes = await handleApiRequest('POST', '/api/v1/me/registrations', new URLSearchParams(), {
+  branch_slug: 'standard-women',
+  plan_id: 'standard-women-public-16-6m',
+  receipt_image: validPngDataUrl,
+}, regUserAuth);
+assert.strictEqual(pausedSixMonthRes.status, 400, 'Paused 6-month plan must return 400');
 assert.strictEqual(catRes.body.payment_accounts.length, 5, 'Expected 5 branch payment accounts');
 
 // Reject bogus receipt image
@@ -681,7 +689,7 @@ db.prepare('DELETE FROM memberships WHERE member_id IN (?, ?, ?)').run(expM, ina
 db.prepare('DELETE FROM members WHERE id IN (?, ?, ?)').run(expM, inactM, winM);
 console.log('✅ 16. CRM Phase 1 (Member 360 Profile, Staff Notes, Follow-Ups & Retention Queues): Verified');
 
-// 17. Verify All 48 Plus-Women Pricing Matrix Cells, 10 Premium 1405 Plans & Festival Eligibility Rules
+// 17. Verify Plus-Women (36 cells), Khakshenasi Women (20 cells), 8 Active Premium Plans, Paused 6m Plans & Festival Rules
 import { computePriceCell, isFestivalEligible, getPlanById, PROSHOT_FESTIVAL_CONFIG, PREMIUM_OFFICIAL_PLANS } from '../frontend/src/data/plans.ts';
 
 const expectedPremium = {
@@ -691,41 +699,43 @@ const expectedPremium = {
   'premium-26s-2m': 42_000_000,
   'premium-36s-3m': 83_700_000,
   'premium-78s-3m': 89_100_000,
-  'premium-72s-6m': 158_100_000,
-  'premium-156s-6m': 168_300_000,
   'premium-144s-12m': 297_600_000,
   'premium-312s-12m': 316_800_000,
 };
-assert.strictEqual(PREMIUM_OFFICIAL_PLANS.length, 10);
+assert.strictEqual(PREMIUM_OFFICIAL_PLANS.length, 8);
 for (const [id, price] of Object.entries(expectedPremium)) {
   assert.strictEqual(getPlanById(id)?.priceToman, price, `Premium price mismatch for ${id}`);
 }
+assert.strictEqual(getPlanById('premium-72s-6m'), undefined);
+assert.strictEqual(getPlanById('premium-156s-6m'), undefined);
+assert.strictEqual(getPlanById('plus-women-public-16-6m'), undefined);
+assert.strictEqual(getPlanById('standard-women-public-16-6m'), undefined);
 
 const expectedPlusWomen = {
   public: {
-    8:  { 1: 4800000,  2: 9120000,  3: 12960000, 6: 24480000 },
-    12: { 1: 5500000,  2: 10450000, 3: 14850000, 6: 28050000 },
-    16: { 1: 6000000,  2: 11400000, 3: 16200000, 6: 30600000 },
-    26: { 1: 7000000,  2: 13300000, 3: 18900000, 6: 35700000 },
+    8:  { 1: 4800000,  2: 9120000,  3: 12960000 },
+    12: { 1: 5500000,  2: 10450000, 3: 14850000 },
+    16: { 1: 6000000,  2: 11400000, 3: 16200000 },
+    26: { 1: 7000000,  2: 13300000, 3: 18900000 },
   },
   private: {
-    8:  { 1: 6500000,  2: 12350000, 3: 17550000, 6: 33150000 },
-    12: { 1: 7500000,  2: 14250000, 3: 20250000, 6: 38250000 },
-    16: { 1: 8500000,  2: 16150000, 3: 22950000, 6: 43350000 },
-    26: { 1: 9500000,  2: 18050000, 3: 25650000, 6: 48450000 },
+    8:  { 1: 6500000,  2: 12350000, 3: 17550000 },
+    12: { 1: 7500000,  2: 14250000, 3: 20250000 },
+    16: { 1: 8500000,  2: 16150000, 3: 22950000 },
+    26: { 1: 9500000,  2: 18050000, 3: 25650000 },
   },
   vip: {
-    8:  { 1: 10000000, 2: 19000000, 3: 27000000, 6: 51000000 },
-    12: { 1: 11000000, 2: 20900000, 3: 29700000, 6: 56100000 },
-    16: { 1: 11500000, 2: 21850000, 3: 31050000, 6: 58650000 },
-    26: { 1: 13000000, 2: 24700000, 3: 35100000, 6: 66300000 },
+    8:  { 1: 10000000, 2: 19000000, 3: 27000000 },
+    12: { 1: 11000000, 2: 20900000, 3: 29700000 },
+    16: { 1: 11500000, 2: 21850000, 3: 31050000 },
+    26: { 1: 13000000, 2: 24700000, 3: 35100000 },
   },
 };
 
 let checkedCells = 0;
 for (const tier of ['public', 'private', 'vip']) {
   for (const sessions of [8, 12, 16, 26]) {
-    for (const months of [1, 2, 3, 6]) {
+    for (const months of [1, 2, 3]) {
       const cell = computePriceCell('plus-women', tier, sessions, months);
       assert.ok(cell, `Missing cell for ${tier}/${sessions}/${months}`);
       assert.strictEqual(cell.finalToman, expectedPlusWomen[tier][sessions][months], `Mismatch at ${tier}/${sessions}/${months}`);
@@ -735,7 +745,44 @@ for (const tier of ['public', 'private', 'vip']) {
     }
   }
 }
-assert.strictEqual(checkedCells, 48, 'All 48 plus-women cells must be verified');
+assert.strictEqual(checkedCells, 36, 'All 36 active plus-women cells must be verified');
+assert.strictEqual(computePriceCell('plus-women', 'public', 16, 6), null);
+
+const expectedKhakshenasi = {
+  public: {
+    8:  { 1: 3500000 },
+    12: { 1: 4200000, 2: 7980000,  3: 11340000 },
+    16: { 1: 4500000, 2: 8550000,  3: 12150000 },
+    26: { 1: 5500000, 2: 10450000, 3: 14850000 },
+  },
+  private: {
+    8:  { 1: 5000000 },
+    12: { 1: 6000000, 2: 11400000, 3: 16200000 },
+    16: { 1: 6500000, 2: 12350000, 3: 17550000 },
+    26: { 1: 7500000, 2: 14250000, 3: 20250000 },
+  },
+};
+
+let checkedKhak = 0;
+for (const tier of ['public', 'private']) {
+  for (const [sessionsStr, byMonth] of Object.entries(expectedKhakshenasi[tier])) {
+    const sessions = Number(sessionsStr);
+    for (const [monthsStr, price] of Object.entries(byMonth)) {
+      const months = Number(monthsStr);
+      const cell = computePriceCell('standard-women', tier, sessions, months);
+      assert.ok(cell, `Missing Khakshenasi cell for ${tier}/${sessions}/${months}`);
+      assert.strictEqual(cell.finalToman, price, `Khakshenasi mismatch at ${tier}/${sessions}/${months}`);
+      assert.strictEqual(cell.bonusSessions, 0, `Khakshenasi must have 0 bonus sessions at ${tier}/${sessions}/${months}`);
+      assert.strictEqual(getPlanById(cell.id)?.priceToman, price, `getPlanById mismatch for ${cell.id}`);
+      checkedKhak++;
+    }
+  }
+}
+assert.strictEqual(checkedKhak, 20, 'All 20 active Khakshenasi Women cells must be verified');
+assert.strictEqual(computePriceCell('standard-women', 'vip', 12, 1), null);
+assert.strictEqual(computePriceCell('standard-women', 'public', 8, 2), null);
+assert.strictEqual(computePriceCell('standard-women', 'public', 8, 3), null);
+assert.strictEqual(computePriceCell('standard-women', 'public', 12, 6), null);
 
 // Festival rules: NEVER premium; ONLY 3-month 16 & 26 sessions for the 4 non-premium branches
 assert.strictEqual(PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes('premium'), false);
@@ -747,7 +794,7 @@ for (const slug of ['premium', 'plus-women', 'plus-men', 'standard-men', 'standa
     }
   }
 }
-console.log('✅ 17. Plus-Women 48-Cell Pricing Matrix & 3-Month Festival Eligibility Rules: Verified');
+console.log('✅ 17. Plus-Women (36), Khakshenasi Women (20), Premium (8), Paused 6m & Festival Rules: Verified');
 
 // 18. Verify Named Staff PIN Controls: Temporary Disable, Instant Session Revocation, PIN Change, Create & Admin RBAC
 const accBefore = await handleApiRequest('GET', '/api/v1/staff/accounts', new URLSearchParams(), {}, staffAuthHeader);

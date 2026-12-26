@@ -9,7 +9,7 @@ export type BranchSlug =
 
 export type ServiceTier = 'public' | 'private' | 'vip';
 export type MonthlySessions = 8 | 12 | 16 | 26;
-export type PackageMonths = 1 | 2 | 3 | 6;
+export type PackageMonths = 1 | 2 | 3;
 
 export interface ServiceTierMeta {
   id: ServiceTier;
@@ -29,8 +29,12 @@ export interface DurationMeta {
 
 export interface BranchPricingMatrix {
   branchSlug: BranchSlug;
+  availableTiers: ServiceTier[];
+  /** Optional subset of monthly sessions allowed for 2+ month packages */
+  multiMonthSessions?: MonthlySessions[];
+  hasBonusSessions?: boolean;
   /** Base 1-month prices in Toman per service tier & monthly session count */
-  baseMonthlyToman: Record<ServiceTier, Record<MonthlySessions, number>>;
+  baseMonthlyToman: Partial<Record<ServiceTier, Record<MonthlySessions, number>>>;
 }
 
 export interface ComputedPriceCell {
@@ -101,14 +105,7 @@ export const PACKAGE_DURATIONS: DurationMeta[] = [
     bonusSessions: 5,
     perkLabel: '۱۰٪ تخفیف + ۵ جلسه هدیه',
   },
-  {
-    months: 6,
-    durationDays: 180,
-    label: '۶ ماهه',
-    discountPercent: 15,
-    bonusSessions: 10,
-    perkLabel: '۱۵٪ تخفیف + ۱۰ جلسه هدیه',
-  },
+  // 6-month packages paused until end of year
 ];
 
 /** Active promotional festival rules & copy (Yalda Winter Festival: 1–10 Dey 1405) */
@@ -173,13 +170,38 @@ export const PROSHOT_FESTIVAL_CONFIG = {
 export const BRANCH_PRICING_MATRICES: Partial<Record<BranchSlug, BranchPricingMatrix>> = {
   'plus-women': {
     branchSlug: 'plus-women',
+    availableTiers: ['public', 'private', 'vip'],
+    hasBonusSessions: true,
     baseMonthlyToman: {
       public: { 8: 4_800_000, 12: 5_500_000, 16: 6_000_000, 26: 7_000_000 },
       private: { 8: 6_500_000, 12: 7_500_000, 16: 8_500_000, 26: 9_500_000 },
       vip: { 8: 10_000_000, 12: 11_000_000, 16: 11_500_000, 26: 13_000_000 },
     },
   },
+  'standard-women': {
+    branchSlug: 'standard-women',
+    availableTiers: ['public', 'private'],
+    multiMonthSessions: [12, 16, 26],
+    hasBonusSessions: false,
+    baseMonthlyToman: {
+      public: { 8: 3_500_000, 12: 4_200_000, 16: 4_500_000, 26: 5_500_000 },
+      private: { 8: 5_000_000, 12: 6_000_000, 16: 6_500_000, 26: 7_500_000 },
+    },
+  },
 };
+
+export function getMatrixTiers(matrix: BranchPricingMatrix): ServiceTierMeta[] {
+  return SERVICE_TIERS.filter((t) => matrix.availableTiers.includes(t.id));
+}
+
+export function getMatrixSessionsForDuration(
+  matrix: BranchPricingMatrix,
+  months: number
+): MonthlySessions[] {
+  return months > 1 && matrix.multiMonthSessions
+    ? matrix.multiMonthSessions
+    : MONTHLY_SESSION_OPTIONS;
+}
 
 export function isFestivalEligible(
   branchSlug: string,
@@ -205,16 +227,22 @@ export function computePriceCell(
 ): ComputedPriceCell | null {
   const matrix = BRANCH_PRICING_MATRICES[branchSlug];
   if (!matrix) return null;
+  if (!matrix.availableTiers.includes(tier)) return null;
+  if (months > 1 && matrix.multiMonthSessions && !matrix.multiMonthSessions.includes(sessionsPerMonth)) {
+    return null;
+  }
   const dur = PACKAGE_DURATIONS.find((d) => d.months === months);
   const tierMeta = SERVICE_TIERS.find((t) => t.id === tier);
-  if (!dur || !tierMeta) return null;
+  const tierPrices = matrix.baseMonthlyToman[tier];
+  if (!dur || !tierMeta || !tierPrices) return null;
 
-  const baseMonthly = matrix.baseMonthlyToman[tier][sessionsPerMonth];
+  const baseMonthly = tierPrices[sessionsPerMonth];
   const originalToman = baseMonthly * months;
   const finalToman = Math.round((originalToman * (100 - dur.discountPercent)) / 100);
   const savingsToman = originalToman - finalToman;
   const baseSessions = sessionsPerMonth * months;
-  const totalSessions = baseSessions + dur.bonusSessions;
+  const bonusSessions = matrix.hasBonusSessions === false ? 0 : dur.bonusSessions;
+  const totalSessions = baseSessions + bonusSessions;
   const perSessionToman = Math.round(finalToman / totalSessions);
 
   return {
@@ -231,7 +259,7 @@ export function computePriceCell(
     savingsToman,
     discountPercent: dur.discountPercent,
     baseSessions,
-    bonusSessions: dur.bonusSessions,
+    bonusSessions,
     totalSessions,
     perSessionToman,
     isFestivalEligible: isFestivalEligible(branchSlug, months, sessionsPerMonth),
@@ -321,15 +349,7 @@ function buildBranchPlans(
       priceToman: null,
       features,
     },
-    {
-      id: `${branchSlug}-6m`,
-      branchSlug,
-      title: 'اشتراک ۶ ماهه',
-      durationDays: 180,
-      sessionsLabel: 'تردد نامحدود ۱۸۰ روزه',
-      priceToman: null,
-      features,
-    },
+    // 6-month packages paused until end of year
     {
       id: `${branchSlug}-12m`,
       branchSlug,
@@ -416,32 +436,7 @@ export const PREMIUM_OFFICIAL_PLANS: MembershipPlanTier[] = [
     group: '3m',
     features: PREMIUM_FEATURES,
   },
-  {
-    id: 'premium-72s-6m',
-    branchSlug: 'premium',
-    title: '۷۲ جلسه شش‌ماهه',
-    durationDays: 180,
-    sessionsLabel: '۷۲ جلسه (ماهی ۱۲ جلسه) · ۱۵٪ تخفیف',
-    priceToman: 158_100_000,
-    originalToman: 186_000_000,
-    discountPercent: 15,
-    totalSessions: 72,
-    group: '6m',
-    features: PREMIUM_FEATURES,
-  },
-  {
-    id: 'premium-156s-6m',
-    branchSlug: 'premium',
-    title: '۱۵۶ جلسه شش‌ماهه',
-    durationDays: 180,
-    sessionsLabel: '۱۵۶ جلسه (ماهی ۲۶ جلسه) · ۱۵٪ تخفیف',
-    priceToman: 168_300_000,
-    originalToman: 198_000_000,
-    discountPercent: 15,
-    totalSessions: 156,
-    group: '6m',
-    features: PREMIUM_FEATURES,
-  },
+  // 6-month packages paused until end of year
   {
     id: 'premium-144s-12m',
     branchSlug: 'premium',
@@ -546,8 +541,8 @@ export function getPlanById(planId: string): MembershipPlanTier | undefined {
   const direct = MEMBERSHIP_PLANS.find((p) => p.id === planId);
   if (direct) return direct;
 
-  // Support structured matrix plan IDs: <branchSlug>-<tier>-<sessions>-<months>m
-  const m = planId.match(/^(premium|plus-men|plus-women|standard-men|standard-women)-(public|private|vip)-(8|12|16|26)-(1|2|3|6)m$/);
+  // Support structured matrix plan IDs: <branchSlug>-<tier>-<sessions>-<months>m (6m paused until end of year)
+  const m = planId.match(/^(premium|plus-men|plus-women|standard-men|standard-women)-(public|private|vip)-(8|12|16|26)-(1|2|3)m$/);
   if (!m) return undefined;
   const branchSlug = m[1] as BranchSlug;
   const tier = m[2] as ServiceTier;
