@@ -58,12 +58,13 @@ export const SHIRAZ_BRANCHES: ShirazBranchInfo[] = [
     phone: '07138440107',
     phoneDisplay: '۰۷۱-۳۸۴۴۰۱۰۷',
     mapQuery: 'شیراز میدان مطهری مجتمع سلطانیه باشگاه پروشات',
-    image: 'img/hero-standard.jpg',
-    secondaryImage: 'img/cardio-arena.jpg',
+    image: 'img/plus-men.webp',
+    secondaryImage: 'img/plus-men-cardio.webp',
     gallery: [
-      'img/hero-standard.jpg',
-      'img/cardio-arena.jpg',
-      'img/proshot-kitchen.jpg',
+      'img/plus-men.webp',
+      'img/plus-men-cardio.webp',
+      'img/plus-men-strength.webp',
+      'img/plus-men-logo.webp',
     ],
     facilities: [
       'دستگاه‌های حرفه‌ای بدنسازی، رک‌های اسکات و دمبل‌های استاندارد',
