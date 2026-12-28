@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Sparkles,
   Phone,
@@ -30,6 +30,7 @@ import {
   formatToman,
 } from '../data/plans';
 import { BrandLogo, resolveAssetPath } from '../components/ui/BrandLogo';
+import { BranchReceptionModal } from '../components/landing/BranchReceptionModal';
 import { InteractivePricingExplorer } from '../components/pricing/InteractivePricingExplorer';
 import { toPersianDigits } from '../lib/jalali';
 
@@ -100,6 +101,8 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
   const [selectedTier, setSelectedTier] = useState<ServiceTier>('public');
   const [showFullPricing, setShowFullPricing] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [isReceptionOpen, setIsReceptionOpen] = useState(false);
+  const closeReception = useCallback(() => setIsReceptionOpen(false), []);
   const [countdown, setCountdown] = useState<CountdownState>(() =>
     computeCountdown(PROSHOT_FESTIVAL_CONFIG.deadlineIso)
   );
@@ -196,13 +199,16 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
 
           <BrandLogo variant="main" size="sm" />
 
-          <a
-            href={`tel:${selectedBranch.phone || '07138440107'}`}
-            className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 bg-[#C9A96A] text-[#070708] text-xs font-black rounded-[2px] hover:bg-[#d8bb7f] transition-colors"
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={isReceptionOpen}
+            onClick={() => setIsReceptionOpen(true)}
+            className="min-h-[42px] px-3.5 inline-flex items-center gap-1.5 bg-[#C9A96A] text-[#070708] text-xs font-black rounded-[2px] hover:bg-[#d8bb7f] transition-colors cursor-pointer"
           >
             <Phone className="w-3.5 h-3.5" />
             <span>تماس فوری</span>
-          </a>
+          </button>
         </div>
       </header>
 
@@ -279,13 +285,16 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                 <ChevronDown className="w-4 h-4" />
               </button>
 
-              <a
-                href={`tel:${selectedBranch.phone || '07138440107'}`}
-                className="min-h-[52px] px-5 py-3 border border-[#F2EFE9]/25 bg-[#070708]/80 text-[#F2EFE9] text-xs sm:text-sm font-extrabold rounded-[2px] hover:border-[#C9A96A] hover:text-[#C9A96A] transition-colors inline-flex items-center justify-center gap-2"
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={isReceptionOpen}
+                onClick={() => setIsReceptionOpen(true)}
+                className="min-h-[52px] px-5 py-3 border border-[#F2EFE9]/25 bg-[#070708]/80 text-[#F2EFE9] text-xs sm:text-sm font-extrabold rounded-[2px] hover:border-[#C9A96A] hover:text-[#C9A96A] transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
               >
                 <Phone className="w-4 h-4 text-[#C9A96A]" />
                 <span>مشاوره و رزرو تلفنی فوری</span>
-              </a>
+              </button>
             </div>
           </div>
         </section>
@@ -780,18 +789,28 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
               جشنواره یلدا · {PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}
             </span>
             <span className="text-xs font-black text-[#F2EFE9] block truncate">
-              {selectedBranch.shortName}
+              تماس با شعب مشمول جشنواره
             </span>
           </div>
-          <a
-            href={`tel:${selectedBranch.phone || '07138440107'}`}
-            className="min-h-[44px] px-4 inline-flex items-center gap-1.5 bg-[#C9A96A] text-[#070708] text-xs font-black rounded-[2px] shrink-0"
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={isReceptionOpen}
+            onClick={() => setIsReceptionOpen(true)}
+            className="min-h-[44px] px-4 inline-flex items-center gap-1.5 bg-[#C9A96A] text-[#070708] text-xs font-black rounded-[2px] shrink-0 cursor-pointer"
           >
             <Phone className="w-4 h-4" />
             <span>تماس و رزرو</span>
-          </a>
+          </button>
         </div>
       </div>
+
+      <BranchReceptionModal
+        isOpen={isReceptionOpen}
+        branches={eligibleBranches}
+        title="انتخاب شعبه برای تماس"
+        onClose={closeReception}
+      />
     </div>
   );
 };

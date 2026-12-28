@@ -1,22 +1,55 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X, Phone, MapPin, ArrowUpLeft, Info } from 'lucide-react';
-import { SHIRAZ_BRANCHES } from '../../data/branches';
+import { SHIRAZ_BRANCHES, type ShirazBranchInfo } from '../../data/branches';
 
 interface BranchReceptionModalProps {
   isOpen: boolean;
   defaultBranchSlug?: string;
+  branches?: readonly ShirazBranchInfo[];
+  title?: string;
   onClose: () => void;
 }
 
 export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
   isOpen,
   defaultBranchSlug,
+  branches = SHIRAZ_BRANCHES,
+  title = 'تماس با پذیرش شعب و استعلام شهریه',
   onClose,
 }) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === 'Tab') {
+        const elements = panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]');
+        if (!elements?.length) return;
+        const first = elements[0];
+        const last = elements[elements.length - 1];
+        const focusOutside = !panelRef.current?.contains(document.activeElement);
+        if (e.shiftKey && (document.activeElement === first || focusOutside)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || focusOutside)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -33,10 +66,12 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         className="relative w-full max-w-2xl bg-[#09090B] border border-[#F2EFE9]/20 p-4 sm:p-7 text-[#F2EFE9] max-h-[92vh] overflow-y-auto rounded-[2px] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
+          ref={closeRef}
           type="button"
           aria-label="بستن پنجره تماس"
           onClick={onClose}
@@ -52,7 +87,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
         </div>
 
         <h3 id="reception-modal-title" className="text-lg sm:text-2xl font-black text-[#F2EFE9] mb-2 pl-14 leading-snug">
-          تماس با پذیرش شعب و استعلام شهریه
+          {title}
         </h3>
 
         <div className="bg-[#141418] border border-[#C9A96A]/30 p-3 sm:p-3.5 mb-5 flex items-start gap-2.5 text-[11px] sm:text-xs text-[#EDE8DF]/90 leading-relaxed">
@@ -64,7 +99,7 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
 
         {/* Branches Grid */}
         <div className="space-y-3">
-          {SHIRAZ_BRANCHES.map((b) => {
+          {branches.map((b) => {
             const isPremium = b.isPremium;
             const isSelected = Boolean(defaultBranchSlug && b.slug === defaultBranchSlug);
 
@@ -107,13 +142,18 @@ export const BranchReceptionModal: React.FC<BranchReceptionModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
-                  <a
-                    href={`tel:${b.phone || '07138440107'}`}
-                    className="group flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#C9A96A] hover:bg-[#d8b97a] text-[#070708] text-xs font-black transition-colors rounded-[2px]"
-                  >
-                    <Phone className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
-                    <span dir="ltr">{b.phoneDisplay}</span>
-                  </a>
+                  {b.phone ? (
+                    <a
+                      href={`tel:${b.phone}`}
+                      aria-label={`تماس با ${b.shortName}، ${b.phoneDisplay || b.phone}`}
+                      className="group flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#C9A96A] hover:bg-[#d8b97a] text-[#070708] text-xs font-black transition-colors rounded-[2px]"
+                    >
+                      <Phone className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
+                      <span dir="ltr">{b.phoneDisplay || b.phone}</span>
+                    </a>
+                  ) : (
+                    <span className="text-xs text-[#8A857B]">شماره تماس اعلام نشده</span>
+                  )}
 
                   <a
                     href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.mapQuery)}`}
