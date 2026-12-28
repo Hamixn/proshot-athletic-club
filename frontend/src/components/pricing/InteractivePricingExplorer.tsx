@@ -19,6 +19,7 @@ import {
   MembershipPlanTier,
 } from '../../data/plans';
 import { toPersianDigits } from '../../lib/jalali';
+import { useFestivalActive } from '../../hooks/useFestivalActive';
 
 interface InteractivePricingExplorerProps {
   branchSlug: BranchSlug;
@@ -54,7 +55,8 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
   const effectiveTier: ServiceTier = availableTiers.some((t) => t.id === tier) ? tier : availableTiers[0].id;
   const activeTierMeta = availableTiers.find((t) => t.id === effectiveTier) || availableTiers[0];
   const activeDurationMeta = PACKAGE_DURATIONS.find((d) => d.months === months) || PACKAGE_DURATIONS[0];
-  const branchInFestival = PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes(branchSlug);
+  const festivalActive = useFestivalActive();
+  const branchInFestival = festivalActive && PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes(branchSlug);
 
   if (branchSlug === 'premium') {
     const groups: Array<{ id: 'all' | 'short' | '3m' | '12m'; label: string; sub?: string }> = [
@@ -83,7 +85,7 @@ export const InteractivePricingExplorer: React.FC<InteractivePricingExplorerProp
               پکیج‌های رسمی پروشات پریمیوم
             </h4>
             <p className="text-[11px] sm:text-xs text-[#8A857B]">
-              Being VIP is a Lifestyle — شعبه پریمیوم مشمول جشنواره یلدا نمی‌باشد. پکیج‌های شش‌ماهه تا پایان سال جاری عرضه نمی‌شوند.
+              Being VIP is a Lifestyle — {festivalActive && 'شعبه پریمیوم مشمول جشنواره یلدا نمی‌باشد. '}پکیج‌های شش‌ماهه تا پایان سال جاری عرضه نمی‌شوند.
             </p>
           </div>
           {branch.phone && !onSelectPlan && (

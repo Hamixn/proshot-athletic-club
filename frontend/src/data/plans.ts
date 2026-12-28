@@ -108,19 +108,19 @@ export const PACKAGE_DURATIONS: DurationMeta[] = [
   // 6-month packages paused until end of year
 ];
 
-/** Active promotional festival rules & copy (Yalda Winter Festival: 1–10 Dey 1405) */
+/** Active promotional festival rules & copy (Yalda Winter Festival: 1–15 Dey 1405) */
 export const PROSHOT_FESTIVAL_CONFIG = {
-  eyebrow: 'YALDA WINTER FESTIVAL · ۱ تا ۱۰ دی‌ماه ۱۴۰۵',
+  eyebrow: 'YALDA WINTER FESTIVAL · ۱ تا ۱۵ دی‌ماه ۱۴۰۵',
   badge: 'جشنواره زمستانی یلدا',
   title: 'بلندترین شب سال، پرقدرت‌ترین آغاز زمستان',
   subtitle:
     'تمدید و ثبت‌نام دوره‌های ۳ ماهه (۱۶ و ۲۶ جلسه‌ای) — ویژه ۴ شعبه پروشات به‌جز شعبه پریمیوم.',
   description:
-    'از ۱ تا ۱۰ دی‌ماه ۱۴۰۵ با ثبت‌نام یا تمدید اشتراک ۳ ماهه (۱۶ جلسه‌ای یا ۲۶ جلسه‌ای) در ۴ شعبه مشمول پروشات، هدایای قطعی ۲۰ روز تمرین اضافه و ۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران را بلافاصله دریافت کنید و وارد قرعه‌کشی بزرگ ۱۱ دی‌ماه (۲ بلیط سفر به کیش با هتل ۵ ستاره + اشتراک رایگان) شوید.',
-  dateWindowLabel: '۱ تا ۱۰ دی‌ماه ۱۴۰۵',
-  drawDateLabel: 'قرعه‌کشی: ۱۱ دی‌ماه ۱۴۰۵',
-  /** 10 Dey 1405 23:59:59 IRST (+03:30) = 2026-12-31T23:59:59+03:30 */
-  deadlineIso: '2026-12-31T23:59:59+03:30',
+    'از ۱ تا ۱۵ دی‌ماه ۱۴۰۵ با ثبت‌نام یا تمدید اشتراک ۳ ماهه (۱۶ جلسه‌ای یا ۲۶ جلسه‌ای) در ۴ شعبه مشمول پروشات، هدایای قطعی ۲۰ روز تمرین اضافه و ۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران را بلافاصله دریافت کنید و وارد قرعه‌کشی بزرگ (۲ بلیط سفر به کیش با هتل ۵ ستاره + اشتراک رایگان) شوید.',
+  dateWindowLabel: '۱ تا ۱۵ دی‌ماه ۱۴۰۵',
+  drawDateLabel: 'زمان قرعه‌کشی: استعلام از پذیرش',
+  /** Exclusive cutoff: midnight after 15 Dey 1405 (Jan 5, 2027), Tehran time */
+  deadlineIso: '2027-01-06T00:00:00+03:30',
   eligibleBranches: ['plus-women', 'plus-men', 'standard-men', 'standard-women'] as BranchSlug[],
   excludedBranches: ['premium'] as BranchSlug[],
   eligibleMonths: 3 as PackageMonths,
@@ -140,7 +140,7 @@ export const PROSHOT_FESTIVAL_CONFIG = {
     },
     {
       title: '۱ شانس قرعه‌کشی بزرگ',
-      subtitle: 'ثبت خودکار در قرعه‌کشی سفر کیش و اشتراک رایگان (۱۱ دی‌ماه)',
+      subtitle: 'ثبت خودکار در قرعه‌کشی سفر کیش و اشتراک رایگان',
       badge: 'قطعی',
     },
   ],
@@ -154,15 +154,15 @@ export const PROSHOT_FESTIVAL_CONFIG = {
     {
       rank: 'نفرات دوم تا پنجم (۴ برنده)',
       title: '۲ ماه اشتراک رایگان باشگاه',
-      subtitle: 'برای هر یک از ۴ برنده قرعه‌کشی ۱۱ دی‌ماه',
+      subtitle: 'برای هر یک از ۴ برنده قرعه‌کشی جشنواره',
       highlight: false,
     },
   ],
   highlights: [
     '۲۰ روز تمرین اضافه + ۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران (قطعی برای همه)',
-    'قرعه‌کشی ۱۱ دی: ۲ بلیط کیش با هتل ۵ ستاره + ۴ اشتراک ۲ ماهه رایگان',
+    'قرعه‌کشی: ۲ بلیط کیش با هتل ۵ ستاره + ۴ اشتراک ۲ ماهه رایگان',
     'ویژه دوره‌های ۳ ماهه ۱۶ و ۲۶ جلسه‌ای در ۴ شعبه (پلاس، ملاصدرا/جمالی، خاکشناسی)',
-    'مهلت محدود از ۱ تا ۱۰ دی‌ماه ۱۴۰۵ — شعبه پریمیوم (سروناز) خارج از جشنواره است',
+    'مهلت محدود از ۱ تا ۱۵ دی‌ماه ۱۴۰۵ — شعبه پریمیوم (سروناز) خارج از جشنواره است',
   ],
 };
 
@@ -203,12 +203,19 @@ export function getMatrixSessionsForDuration(
     : MONTHLY_SESSION_OPTIONS;
 }
 
+/** The offer remains available throughout 15 Dey; midnight is exclusive. */
+export function isFestivalActive(now = Date.now()): boolean {
+  return now < Date.parse(PROSHOT_FESTIVAL_CONFIG.deadlineIso);
+}
+
 export function isFestivalEligible(
   branchSlug: string,
   months: number,
-  sessionsPerMonth: number
+  sessionsPerMonth: number,
+  now = Date.now()
 ): boolean {
   return (
+    isFestivalActive(now) &&
     PROSHOT_FESTIVAL_CONFIG.eligibleBranches.includes(branchSlug as BranchSlug) &&
     months === PROSHOT_FESTIVAL_CONFIG.eligibleMonths &&
     PROSHOT_FESTIVAL_CONFIG.eligibleSessions.includes(sessionsPerMonth as MonthlySessions)

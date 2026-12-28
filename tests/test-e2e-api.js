@@ -790,7 +790,7 @@ for (const slug of ['premium', 'plus-women', 'plus-men', 'standard-men', 'standa
   for (const months of [1, 2, 3, 6]) {
     for (const sessions of [8, 12, 16, 26]) {
       const expected = slug !== 'premium' && months === 3 && (sessions === 16 || sessions === 26);
-      assert.strictEqual(isFestivalEligible(slug, months, sessions), expected, `Festival rule wrong for ${slug}/${months}/${sessions}`);
+      assert.strictEqual(isFestivalEligible(slug, months, sessions, Date.parse('2027-01-05T23:59:59+03:30')), expected, `Festival rule wrong for ${slug}/${months}/${sessions}`);
     }
   }
 }

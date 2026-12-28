@@ -17,6 +17,8 @@ import { ArrowUpLeft, ChevronLeft, Phone, MapPin, Menu, X, Sparkles } from 'luci
 import { BranchReceptionModal } from '../components/landing/BranchReceptionModal';
 import { CareersSection } from '../components/landing/CareersSection';
 import { InteractivePricingExplorer } from '../components/pricing/InteractivePricingExplorer';
+import { PROSHOT_FESTIVAL_CONFIG } from '../data/plans';
+import { useFestivalActive } from '../hooks/useFestivalActive';
 
 export interface LandingPageProps {
   onNavigate: (
@@ -37,6 +39,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isReceptionOpen, setIsReceptionOpen] = useState(false);
+
+  const festivalActive = useFestivalActive();
 
   const heroRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -87,23 +91,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <MotionRoot smooth={true}>
       <div className="min-h-screen bg-[#070708] text-[#F2EFE9] selection:bg-[#C9A96A] selection:text-[#070708]">
         {/* Yalda Winter Festival Top Funnel Strip */}
-        <div className="bg-gradient-to-l from-[#6B1220] via-[#8F1D2C] to-[#6B1220] border-b border-[#C9A96A]/40">
-          <button
-            type="button"
-            onClick={() => onNavigate('festival', 'plus-women')}
-            className="w-full max-w-[1400px] mx-auto px-3.5 sm:px-10 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] sm:text-xs font-extrabold text-[#F2EFE9] hover:text-[#F5D99B] transition-colors cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1.5 text-[#F5D99B] font-black">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>جشنواره زمستانی یلدا (۱ تا ۱۰ دی):</span>
-            </span>
-            <span>۲۰ روز تمرین اضافه + ۱ میلیون شارژ کافه + قرعه‌کشی سفر کیش با هتل ۵ ستاره</span>
-            <span className="px-2 py-0.5 bg-[#C9A96A] text-[#070708] text-[10px] font-black rounded-[2px] inline-flex items-center gap-1">
-              <span>مشاهده شرایط</span>
-              <ArrowUpLeft className="w-3 h-3" />
-            </span>
-          </button>
-        </div>
+        {festivalActive && (
+          <div className="bg-gradient-to-l from-[#6B1220] via-[#8F1D2C] to-[#6B1220] border-b border-[#C9A96A]/40">
+            <button
+              type="button"
+              onClick={() => onNavigate('festival', 'plus-women')}
+              className="w-full max-w-[1400px] mx-auto px-3.5 sm:px-10 py-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] sm:text-xs font-extrabold text-[#F2EFE9] hover:text-[#F5D99B] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[#F5D99B] font-black">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>جشنواره زمستانی یلدا ({PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}):</span>
+              </span>
+              <span>۲۰ روز تمرین اضافه + ۱ میلیون شارژ کافه + قرعه‌کشی سفر کیش با هتل ۵ ستاره</span>
+              <span className="px-2 py-0.5 bg-[#C9A96A] text-[#070708] text-[10px] font-black rounded-[2px] inline-flex items-center gap-1">
+                <span>مشاهده شرایط</span>
+                <ArrowUpLeft className="w-3 h-3" />
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* =====================================================================
             1. ARCHITECTURAL FULL-BLEED HEADER + SCROLL PROGRESS HAIRLINE
@@ -139,14 +145,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <a href="#careers" className="hover:text-[#C9A96A] transition-colors">
                 همکاری و استخدام
               </a>
-              <button
-                type="button"
-                onClick={() => onNavigate('festival', 'plus-women')}
-                className="inline-flex items-center gap-1 text-[#C9A96A] hover:text-[#F2EFE9] transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>جشنواره ۳ ماهه</span>
-              </button>
+              {festivalActive && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('festival', 'plus-women')}
+                  className="inline-flex items-center gap-1 text-[#C9A96A] hover:text-[#F2EFE9] transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>جشنواره ۳ ماهه</span>
+                </button>
+              )}
             </nav>
 
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
@@ -227,20 +235,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>فرصت‌های شغلی و استخدام</span>
                 <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
               </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onNavigate('festival', 'plus-women');
-                }}
-                className="w-full min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#C9A96A] font-black flex items-center justify-between cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4" />
-                  <span>جشنواره ۳ ماهه شعب پروشات</span>
-                </span>
-                <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
-              </button>
+              {festivalActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onNavigate('festival', 'plus-women');
+                  }}
+                  className="w-full min-h-[44px] py-2.5 border-b border-[#F2EFE9]/10 text-[#C9A96A] font-black flex items-center justify-between cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" />
+                    <span>جشنواره ۳ ماهه شعب پروشات</span>
+                  </span>
+                  <ChevronLeft className="w-4 h-4 text-[#C9A96A]" />
+                </button>
+              )}
               <a
                 href="#contact"
                 onClick={() => setMobileMenuOpen(false)}

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "start": "node --experimental-strip-types server/index.ts",
-    "test": "node --experimental-strip-types tests/test-motion-math.js && npx tsx tests/test-e2e-api.js",
+    "test": "node --experimental-strip-types --test tests/test-festival-expiry.js && node --experimental-strip-types tests/test-motion-math.js && npx tsx tests/test-e2e-api.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

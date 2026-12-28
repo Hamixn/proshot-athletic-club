@@ -77,7 +77,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'هدایای قطعی و شانس قرعه‌کشی چطور و چه زمانی فعال می‌شوند؟',
-    a: 'بلافاصله پس از ثبت‌نام یا تمدید در بازه ۱ تا ۱۰ دی‌ماه ۱۴۰۵، ۲۰ روز تمرین اضافه و ۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران روی حساب شما ثبت می‌شود و نام شما به‌صورت خودکار وارد قرعه‌کشی رسمی ۱۱ دی‌ماه می‌گردد.',
+    a: `بلافاصله پس از ثبت‌نام یا تمدید در بازه ${PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}، ۲۰ روز تمرین اضافه و ۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران روی حساب شما ثبت می‌شود و نام شما به‌صورت خودکار وارد قرعه‌کشی رسمی جشنواره می‌گردد.`,
   },
 ];
 
@@ -108,7 +108,14 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
     const id = setInterval(() => {
       setCountdown(computeCountdown(PROSHOT_FESTIVAL_CONFIG.deadlineIso));
     }, 1000);
-    return () => clearInterval(id);
+    const refresh = () => setCountdown(computeCountdown(PROSHOT_FESTIVAL_CONFIG.deadlineIso));
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, []);
 
   const selectedBranch =
@@ -137,6 +144,29 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
     const el = document.getElementById('festival-packages');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  if (countdown.ended) {
+    return (
+      <div className="min-h-screen bg-[#070708] text-[#F2EFE9] px-4 py-12 sm:py-20">
+        <main className="max-w-xl mx-auto border border-[#C9A96A]/45 bg-[#0C0C0E] p-6 sm:p-10 space-y-6 rounded-[3px]">
+          <BrandLogo variant="main" size="md" />
+          <p className="text-xs font-bold text-[#C9A96A]">{PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}</p>
+          <h1 className="text-2xl sm:text-3xl font-black">جشنواره زمستانی پروشات به پایان رسید</h1>
+          <p className="text-sm leading-relaxed text-[#F2EFE9]/80">
+            از همراهی شما سپاسگزاریم. برای اطلاع از تعرفه‌های عادی و ثبت‌نام در شعب پروشات به سایت اصلی مراجعه کنید.
+          </p>
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="min-h-[48px] px-5 py-3 bg-[#C9A96A] text-[#070708] font-black rounded-[2px] inline-flex items-center gap-2 cursor-pointer"
+          >
+            <span>مشاهده شعب و تعرفه‌های عضویت</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#070708] text-[#F2EFE9] selection:bg-[#C9A96A] selection:text-[#070708] pb-24 md:pb-12">
@@ -231,7 +261,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
               <p className="text-sm sm:text-base text-[#F2EFE9]/90 leading-relaxed">
                 با ثبت‌نام یا تمدید{' '}
                 <strong className="text-[#F5D99B]">اشتراک ۳ ماهه (۱۶ یا ۲۶ جلسه‌ای)</strong> از{' '}
-                <strong className="text-[#F2EFE9]">۱ تا ۱۰ دی‌ماه ۱۴۰۵</strong>، بدون قرعه‌کشی{' '}
+                <strong className="text-[#F2EFE9]">{PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}</strong>، بدون قرعه‌کشی{' '}
                 <strong className="text-emerald-300">۲۰ روز تمرین اضافه</strong> +{' '}
                 <strong className="text-emerald-300">۱,۰۰۰,۰۰۰ تومان شارژ کافه/رستوران</strong> هدیه بگیرید و وارد{' '}
                 <strong className="text-[#C9A96A]">قرعه‌کشی ۲ بلیط سفر کیش با هتل ۵ ستاره</strong> شوید.
@@ -296,7 +326,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                 icon: Ticket,
                 badge: 'هدیه قطعی ۳',
                 title: '۱ شانس قرعه‌کشی بزرگ',
-                desc: 'ثبت خودکار برای قرعه‌کشی سفر کیش و اشتراک‌های رایگان (۱۱ دی‌ماه)',
+                desc: 'ثبت خودکار برای قرعه‌کشی سفر کیش و اشتراک‌های رایگان',
               },
             ].map((gift) => {
               const Icon = gift.icon;
@@ -370,7 +400,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                   ۲ ماه اشتراک رایگان باشگاه
                 </h3>
                 <p className="text-xs sm:text-sm text-[#8A857B]">
-                  برای هر یک از ۴ برنده قرعه‌کشی ۱۱ دی‌ماه
+                  برای هر یک از ۴ برنده قرعه‌کشی جشنواره
                 </p>
               </div>
             </div>
@@ -556,7 +586,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                             : '۱۰٪ تخفیف دوره ۳ ماهه',
                           '۲۰ روز تمرین اضافه قطعی روی اشتراک',
                           '۱,۰۰۰,۰۰۰ تومان شارژ قطعی کافه یا رستوران',
-                          '۱ شانس قرعه‌کشی ۲ بلیط کیش با هتل ۵ ستاره (۱۱ دی)',
+                          '۱ شانس قرعه‌کشی ۲ بلیط کیش با هتل ۵ ستاره',
                         ].map((perk) => (
                           <li key={perk} className="flex items-start gap-2">
                             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -606,11 +636,11 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
                 {
                   n: '۲',
                   t: 'با پذیرش تماس بگیرید یا حضوری به شعبه مراجعه کنید',
-                  d: 'مهلت استفاده از جشنواره فقط از ۱ تا ۱۰ دی‌ماه ۱۴۰۵ است.',
+                  d: `مهلت استفاده از جشنواره فقط از ${PROSHOT_FESTIVAL_CONFIG.dateWindowLabel} است.`,
                 },
                 {
                   n: '۳',
-                  t: 'هدایای قطعی + شانس قرعه‌کشی ۱۱ دی فوری فعال می‌شود',
+                  t: 'هدایای قطعی + شانس قرعه‌کشی فوری فعال می‌شود',
                   d: '۲۰ روز اضافه + ۱ میلیون شارژ کافه/رستوران بلافاصله روی حساب شما ثبت می‌گردد.',
                 },
               ].map((step) => (
@@ -747,7 +777,7 @@ export const FestivalLandingPage: React.FC<FestivalLandingPageProps> = ({
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[10px] font-bold text-[#C9A96A] block truncate">
-              جشنواره یلدا · ۱ تا ۱۰ دی
+              جشنواره یلدا · {PROSHOT_FESTIVAL_CONFIG.dateWindowLabel}
             </span>
             <span className="text-xs font-black text-[#F2EFE9] block truncate">
               {selectedBranch.shortName}
