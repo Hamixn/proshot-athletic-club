@@ -269,16 +269,29 @@ try {
   assert.strictEqual(unfrz.json.membership.expires_at.slice(0, 10), expectedExpIso);
   logJourney(8, 'Membership Freeze (Reason Enforced) & Unfreeze Extends Expiry by Exact Frozen Days (+7d)');
 
+  // Provision a CRM specialist for full CRM journeys (receptionists are front-desk only)
+  const crmAcctRes = await http('POST', '/staff/accounts', {
+    token: sa.token,
+    body: { display_name: 'کارشناس CRM', pin: '906606', role: 'crm_specialist' },
+  });
+  assert.strictEqual(crmAcctRes.status, 201);
+  const crm = await loginStaff('906606');
+  assert.strictEqual(crm.staff_role, 'crm_specialist');
+
   // Journey 9: Instagram Lead Pipeline (new -> contacted -> visited) -> Auto-Convert on OTP Signup
   const igPhone = '09172000009';
-  const leadRes = await http('POST', '/staff/leads', {
+  assert.strictEqual((await http('POST', '/staff/leads', {
     token: rec.token,
+    body: { full_name: 'تست دسترسی', mobile: '09172000099', branch_slug: 'plus-women', source: 'instagram' },
+  })).status, 403);
+  const leadRes = await http('POST', '/staff/leads', {
+    token: crm.token,
     body: { full_name: 'سارا اینستا', mobile: igPhone, branch_slug: 'plus-women', source: 'instagram', goal: 'فرم‌دهی' },
   });
   assert.strictEqual(leadRes.status, 201);
   const igLeadId = leadRes.json.lead.id;
-  assert.strictEqual((await http('POST', `/staff/leads/${igLeadId}/stage`, { token: rec.token, body: { stage: 'contacted' } })).status, 200);
-  assert.strictEqual((await http('POST', `/staff/leads/${igLeadId}/stage`, { token: rec.token, body: { stage: 'visited' } })).status, 200);
+  assert.strictEqual((await http('POST', `/staff/leads/${igLeadId}/stage`, { token: crm.token, body: { stage: 'contacted' } })).status, 200);
+  assert.strictEqual((await http('POST', `/staff/leads/${igLeadId}/stage`, { token: crm.token, body: { stage: 'visited' } })).status, 200);
   const igMember = await loginMember(igPhone);
   const joinedLeads = await http('GET', '/staff/leads?stage=joined', { token: sa.token });
   const converted = joinedLeads.json.leads.find((l) => l.id === igLeadId);
@@ -288,12 +301,12 @@ try {
 
   // Journey 10: Lost Lead Tracking With lost_reason & Filtered Query
   const lostLead = await http('POST', '/staff/leads', {
-    token: rec.token,
+    token: crm.token,
     body: { full_name: 'مشتری انصرافی', mobile: '09172000010', branch_slug: 'plus-men', source: 'phone' },
   });
   assert.strictEqual(lostLead.status, 201);
   const lostMove = await http('POST', `/staff/leads/${lostLead.json.lead.id}/stage`, {
-    token: rec.token,
+    token: crm.token,
     body: { stage: 'lost', lost_reason: 'دوری مسافت' },
   });
   assert.strictEqual(lostMove.status, 200);
@@ -332,7 +345,7 @@ try {
   assert.strictEqual(fbRes.status, 200);
   const fbId = fbRes.json.feedback.id;
   const replyRes = await http('POST', `/admin/feedback/${fbId}/reply`, {
-    token: rec.token,
+    token: crm.token,
     body: { response: 'سپاس از انرژی خوب شما' },
   });
   assert.strictEqual(replyRes.status, 200);
@@ -352,7 +365,7 @@ try {
   });
   assert.strictEqual(carPost.status, 200);
   assert.strictEqual((await http('GET', '/staff/careers')).status, 401);
-  const carList = await http('GET', '/staff/careers', { token: rec.token });
+  const carList = await http('GET', '/staff/careers', { token: crm.token });
   assert.strictEqual(carList.status, 200);
   assert.ok(carList.json.applications.some((a) => a.full_name === 'ندا مربی'));
   logJourney(13, 'Public Career Application -> Unauth 401 -> Staff Review 200');
@@ -363,15 +376,15 @@ try {
     INSERT INTO memberships (member_id, branch_id, external_id, plan_name, status, starts_at, expires_at, is_current)
     VALUES (?, 1, 'EXP-J14', 'اشتراک رو به انقضا', 'active', ?, ?, 1)
   `).run(expMem.member.id, isoPlusDays(-25), isoPlusDays(3));
-  const retBefore = await http('GET', '/staff/retention?list=expiring&branch_id=1', { token: rec.token });
+  const retBefore = await http('GET', '/staff/retention?list=expiring&branch_id=1', { token: crm.token });
   assert.strictEqual(retBefore.status, 200);
   assert.ok(retBefore.json.items.some((r) => r.member_id === expMem.member.id));
   const fuRes = await http('POST', `/staff/members/${expMem.member.id}/follow-ups`, {
-    token: rec.token,
+    token: crm.token,
     body: { reason: 'expiring', outcome: 'will_renew', snooze_days: 3 },
   });
   assert.strictEqual(fuRes.status, 201);
-  const retAfter = await http('GET', '/staff/retention?list=expiring&branch_id=1', { token: rec.token });
+  const retAfter = await http('GET', '/staff/retention?list=expiring&branch_id=1', { token: crm.token });
   assert.ok(!retAfter.json.items.some((r) => r.member_id === expMem.member.id), 'Snoozed member must be hidden from queue');
   logJourney(14, 'Daily Retention Queue -> Follow-Up With Snooze Removes Member From Queue');
 
@@ -405,7 +418,7 @@ try {
     token: br.token, body: { member_id: j1Member.member.id, branch_id: 1, amount_toman: 100000, method: 'cash' },
   })).status, 403);
   assert.strictEqual((await http('GET', '/staff/registrations', { token: br.token })).status, 403);
-  assert.strictEqual((await http('GET', '/staff/export?type=attendance', { token: br.token })).status, 200);
+  assert.strictEqual((await http('GET', '/staff/export?type=attendance', { token: br.token })).status, 403);
   assert.strictEqual((await http('GET', '/staff/export?type=careers', { token: br.token })).status, 403);
   logJourney(16, 'Branch Manager & Reporter Strict Scoping (Branch 2 Blocked, Reporter Read-Only)');
 

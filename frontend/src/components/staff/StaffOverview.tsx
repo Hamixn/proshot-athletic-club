@@ -30,6 +30,7 @@ interface ExpiringItem {
 interface StaffOverviewProps {
   branchId?: number | null;
   isScopedBranch?: boolean;
+  canExport?: boolean;
   canExportCareers?: boolean;
   onOpenProfile?: (memberId: number) => void;
   onOpenRetention?: () => void;
@@ -38,6 +39,7 @@ interface StaffOverviewProps {
 export const StaffOverview: React.FC<StaffOverviewProps> = ({
   branchId = null,
   isScopedBranch = false,
+  canExport = false,
   canExportCareers = true,
   onOpenProfile,
   onOpenRetention,
@@ -206,6 +208,7 @@ export const StaffOverview: React.FC<StaffOverviewProps> = ({
       </Card>
 
       {/* CSV Exports */}
+      {canExport && (
       <Card className="p-5 sm:p-6 space-y-4">
         <div className="border-b border-[#EDE8DF]/10 pb-3">
           <h3 className="text-sm sm:text-base font-black text-[#EDE8DF]">خروجی اکسل (CSV)</h3>
@@ -235,6 +238,7 @@ export const StaffOverview: React.FC<StaffOverviewProps> = ({
           ))}
         </div>
       </Card>
+      )}
     </div>
   );
 };

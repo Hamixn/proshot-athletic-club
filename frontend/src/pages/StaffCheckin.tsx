@@ -29,7 +29,7 @@ interface StaffCheckinProps {
   onBackToSite?: () => void;
 }
 
-type StaffRoleType = 'super_admin' | 'branch_manager' | 'branch_reporter' | 'trainer' | 'receptionist';
+type StaffRoleType = 'super_admin' | 'branch_manager' | 'crm_specialist' | 'branch_reporter' | 'trainer' | 'receptionist';
 type StaffTabId = 'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'leads' | 'payments' | 'overview' | 'plans' | 'feedback' | 'careers' | 'campaigns' | 'accounts' | 'audit';
 
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
@@ -530,7 +530,7 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 />
               )}
 
-              {activeTab === 'campaigns' && staffRole === 'super_admin' && (
+              {activeTab === 'campaigns' && (staffRole === 'super_admin' || staffRole === 'crm_specialist') && (
                 <StaffCampaigns branches={branches} />
               )}
 
@@ -538,7 +538,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 <StaffOverview
                   branchId={selectedBranchId}
                   isScopedBranch={lockedBranchId !== null || staffRole === 'branch_reporter' || staffRole === 'branch_manager'}
-                  canExportCareers={staffRole === 'super_admin'}
+                  canExport={staffRole === 'super_admin' || staffRole === 'branch_manager' || staffRole === 'crm_specialist'}
+                  canExportCareers={staffRole === 'super_admin' || staffRole === 'branch_manager' || staffRole === 'crm_specialist'}
                   onOpenProfile={staffRole !== 'branch_reporter' ? (memberId) => setProfileDrawer({ memberId, reason: 'expiring' }) : undefined}
                   onOpenRetention={allowedTabs.includes('retention') ? () => setActiveTab('retention') : undefined}
                 />

@@ -73,6 +73,7 @@ function safeEqual(a: string, b: string): boolean {
 export type StaffRole =
   | 'super_admin'
   | 'branch_manager'
+  | 'crm_specialist'
   | 'branch_reporter'
   | 'trainer'
   | 'receptionist';
@@ -80,6 +81,7 @@ export type StaffRole =
 const VALID_STAFF_ROLES = new Set<StaffRole>([
   'super_admin',
   'branch_manager',
+  'crm_specialist',
   'branch_reporter',
   'trainer',
   'receptionist',
@@ -94,6 +96,7 @@ export function normalizeStaffRole(raw?: string | null): StaffRole {
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   super_admin: 'مدیر کل',
   branch_manager: 'مدیر شعبه',
+  crm_specialist: 'کارشناس CRM',
   branch_reporter: 'گزارش شعبه جداگانه',
   trainer: 'مربی',
   receptionist: 'پذیرش',
@@ -102,9 +105,10 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
 export const STAFF_ALLOWED_TABS: Record<StaffRole, string[]> = {
   super_admin: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers', 'campaigns', 'accounts', 'audit'],
   branch_manager: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers'],
+  crm_specialist: ['lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'feedback', 'careers', 'campaigns'],
   branch_reporter: ['overview', 'today', 'retention', 'payments'],
   trainer: ['plans', 'lookup'],
-  receptionist: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers'],
+  receptionist: ['scanner', 'lookup', 'today', 'registrations', 'payments', 'plans'],
 };
 
 function checkStaffPermission(
@@ -123,16 +127,23 @@ function checkStaffPermission(
     endpoint.startsWith('/staff/backups') ||
     endpoint === '/staff/cleanup-test-data' ||
     endpoint === '/staff/members/import' ||
-    endpoint.startsWith('/staff/campaigns') ||
-    endpoint === '/staff/sms-logs' ||
     (endpoint === '/staff/export' && searchParams.get('type') === 'audit_logs')
   ) {
     return 'این بخش صرفاً در اختیار مدیر کل است.';
   }
 
-  // Phase 4 privacy rule: bulk CSV export is restricted to Super Admin (and read-only branch_reporter for members/attendance)
-  if (staffRole === 'receptionist' && endpoint === '/staff/export') {
-    return 'دریافت خروجی اکسل انبوه صرفاً در اختیار مدیر کل است.';
+  // SMS campaigns & logs: Super Admin + CRM specialist only
+  if (endpoint.startsWith('/staff/campaigns') || endpoint === '/staff/sms-logs') {
+    return staffRole === 'crm_specialist'
+      ? null
+      : 'مدیریت پیامک گروهی و گزارش پیامک‌ها صرفاً در اختیار مدیر کل و کارشناس CRM است.';
+  }
+
+  // CSV export: strictly Super Admin, Branch Manager, and CRM Specialist
+  if (endpoint === '/staff/export') {
+    return staffRole === 'branch_manager' || staffRole === 'crm_specialist'
+      ? null
+      : 'دریافت خروجی اکسل صرفاً در اختیار مدیر کل، مدیر شعبه و کارشناس CRM است.';
   }
 
   if (staffRole === 'branch_reporter') {
@@ -141,8 +152,7 @@ function checkStaffPermission(
       (endpoint === '/staff/overview' ||
         endpoint === '/checkin/today' ||
         endpoint === '/staff/retention' ||
-        endpoint === '/staff/payments' ||
-        (endpoint === '/staff/export' && ['members', 'attendance'].includes(String(searchParams.get('type') || ''))));
+        endpoint === '/staff/payments');
     return isReadOnlyAllowed ? null : 'حساب گزارش شعبه فقط دسترسی خواندنی به گزارش و آمار شعبه دارد.';
   }
 
@@ -155,7 +165,18 @@ function checkStaffPermission(
     return isTrainerAllowed ? null : 'دسترسی مربیان محدود به ثبت برنامه، جستجوی شاگردان و یادداشت تمرینی است.';
   }
 
-  // branch_manager & receptionist have full operational access (branch_manager/branch-locked receptionist are branch-scoped)
+  if (staffRole === 'receptionist') {
+    const isFrontDeskAllowed =
+      endpoint.startsWith('/checkin/') ||
+      endpoint.startsWith('/staff/registrations') ||
+      endpoint.startsWith('/staff/payments') ||
+      endpoint.startsWith('/staff/plans') ||
+      (method === 'GET' && /^\/staff\/members\/\d+\/profile$/.test(endpoint)) ||
+      (method === 'POST' && /^\/staff\/members\/\d+\/notes$/.test(endpoint));
+    return isFrontDeskAllowed ? null : 'این بخش CRM صرفاً در اختیار مدیران و کارشناس CRM است.';
+  }
+
+  // branch_manager & crm_specialist have full CRM/operational access (branch-scoped when assigned a branch_slug)
   return null;
 }
 
@@ -2397,7 +2418,7 @@ export async function handleApiRequest(
     `).get(...(effectiveBranchId ? [todayIso, effectiveBranchId] : [todayIso])) as { total: number };
 
     const monthlyByBranch =
-      effectiveStaffRole === 'super_admin' || effectiveStaffRole === 'branch_manager' || effectiveStaffRole === 'branch_reporter'
+      effectiveStaffRole === 'super_admin' || effectiveStaffRole === 'branch_manager' || effectiveStaffRole === 'crm_specialist' || effectiveStaffRole === 'branch_reporter'
         ? (db.prepare(`
             SELECT p.branch_id, b.name as branch_name, COUNT(*) as count, COALESCE(SUM(p.amount_toman), 0) as total_toman
             FROM payments p

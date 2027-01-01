@@ -660,14 +660,17 @@ db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, st
 db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, starts_at, expires_at, is_current) VALUES (?, 1, 'تست ۲', 'active', ?, ?, 1)").run(inactM, shiftDays(-30), shiftDays(30));
 db.prepare("INSERT INTO memberships (member_id, branch_id, plan_name, status, starts_at, expires_at, is_current) VALUES (?, 1, 'تست ۳', 'expired', ?, ?, 1)").run(winM, shiftDays(-45), shiftDays(-10));
 
-const qExp = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header);
+// Receptionist is front-desk only and blocked from CRM retention queues & follow-ups
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header)).status, 403);
+
+const qExp = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, staffAuthHeader);
 assert.strictEqual(qExp.status, 200);
 assert.ok(qExp.body.items.some((i) => i.member_id === expM), 'Expiring member must appear in expiring list');
 
-const qInact = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=inactive'), {}, r1Header);
+const qInact = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=inactive'), {}, staffAuthHeader);
 assert.ok(qInact.body.items.some((i) => i.member_id === inactM), 'Inactive member must appear in inactive list');
 
-const qWin = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=winback'), {}, r1Header);
+const qWin = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=winback'), {}, staffAuthHeader);
 assert.ok(qWin.body.items.some((i) => i.member_id === winM), 'Expired member must appear in winback list');
 
 // Snooze expiring member via follow-up outcome -> must disappear from today's list
@@ -675,11 +678,11 @@ const fuRes = await handleApiRequest('POST', `/api/v1/staff/members/${expM}/foll
   reason: 'expiring',
   outcome: 'will_renew',
   snooze_days: 3,
-}, r1Header);
+}, staffAuthHeader);
 assert.strictEqual(fuRes.status, 201);
-assert.strictEqual(fuRes.body.follow_up.staff_name, 'خانم درنا نیازی');
+assert.ok(fuRes.body.follow_up.staff_name);
 
-const qExpAfter = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, r1Header);
+const qExpAfter = await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams('list=expiring'), {}, staffAuthHeader);
 assert.strictEqual(qExpAfter.body.items.some((i) => i.member_id === expM), false, 'Snoozed member must be hidden from today queue');
 
 // Clean up CRM test rows
@@ -907,7 +910,7 @@ assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new U
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/overview', new URLSearchParams(), {}, brH)).status, 200);
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/checkin/today', new URLSearchParams(), {}, brH)).status, 200);
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/retention', new URLSearchParams(), {}, brH)).status, 200);
-assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=attendance'), {}, brH)).status, 200);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=attendance'), {}, brH)).status, 403);
 assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/plans', new URLSearchParams(), { member_id: 101, title: 'x' }, brH)).status, 403);
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/registrations', new URLSearchParams(), {}, brH)).status, 403);
 assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/careers', new URLSearchParams(), {}, brH)).status, 403);
@@ -939,6 +942,13 @@ console.log('✅ 20. Four-Tier Admin RBAC (2x Super Admin, Branch Manager, Branc
 // 21. CRM Phase 2: Leads Pipeline & Auto-Conversion on OTP Signup
 const leadMobile = '09170005544';
 const leadNorm = '+989170005544';
+// Receptionist blocked from leads CRM
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/leads', new URLSearchParams(), {
+  full_name: 'ممنوع',
+  mobile: '09170005599',
+  branch_slug: 'plus-women',
+  source: 'instagram',
+}, dornaHeader)).status, 403);
 const leadCreate = await handleApiRequest('POST', '/api/v1/staff/leads', new URLSearchParams(), {
   full_name: 'مشتری بالقوه تست',
   mobile: leadMobile,
@@ -946,7 +956,7 @@ const leadCreate = await handleApiRequest('POST', '/api/v1/staff/leads', new URL
   source: 'instagram',
   goal: 'کاهش وزن',
   notes: 'تماس عصر',
-}, dornaHeader);
+}, sa1H);
 assert.strictEqual(leadCreate.status, 201);
 const leadId = leadCreate.body.lead.id;
 assert.strictEqual(leadCreate.body.lead.stage, 'new');
@@ -954,7 +964,7 @@ assert.strictEqual(leadCreate.body.lead.source, 'instagram');
 
 const leadMove = await handleApiRequest('POST', `/api/v1/staff/leads/${leadId}/stage`, new URLSearchParams(), {
   stage: 'visited',
-}, dornaHeader);
+}, sa1H);
 assert.strictEqual(leadMove.status, 200);
 assert.strictEqual(leadMove.body.lead.stage, 'visited');
 

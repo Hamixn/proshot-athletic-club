@@ -183,7 +183,56 @@ try {
   assert.ok(exp.json.csv.includes("'=CMD"), 'Formula-prefixed cell must be neutralized with leading apostrophe');
   console.log('✅ 6. CSV Formula Injection Neutralization (=CMD → \'=CMD): Verified');
 
-  console.log('\n🛡️  ALL 6/6 SECURITY AUDIT TESTS PASSED!');
+  // 7. Strict Receptionist vs CRM Specialist / Manager RBAC & Export Policy
+  for (const denied of [
+    ['GET', '/staff/export?type=members'],
+    ['GET', '/staff/export?type=attendance'],
+    ['GET', '/staff/export?type=careers'],
+    ['GET', '/staff/leads'],
+    ['GET', '/staff/retention'],
+    ['GET', '/staff/overview'],
+    ['GET', '/staff/feedback'],
+    ['GET', '/staff/careers'],
+    ['POST', '/staff/campaigns/preview'],
+    ['GET', '/staff/sms-logs'],
+    ['POST', '/staff/memberships/1/freeze'],
+  ]) {
+    const r = await http(denied[0], denied[1], { token: rec.token, body: denied[0] === 'POST' ? { reason: 'test' } : undefined });
+    assert.strictEqual(r.status, 403, `Receptionist must get 403 on ${denied[0]} ${denied[1]}, got ${r.status}`);
+  }
+  assert.strictEqual((await http('GET', '/checkin/today', { token: rec.token })).status, 200);
+  assert.strictEqual((await http('GET', '/staff/registrations', { token: rec.token })).status, 200);
+
+  assert.strictEqual((await http('GET', '/staff/export?type=attendance', { token: br.token })).status, 403);
+  assert.strictEqual((await http('GET', '/staff/export?type=members', { token: bm.token })).status, 200);
+  assert.strictEqual((await http('GET', '/staff/export?type=audit_logs', { token: bm.token })).status, 403);
+  assert.strictEqual((await http('POST', '/staff/campaigns/preview', { token: bm.token, body: { test_mobile: '09173500948' } })).status, 403);
+
+  const crmCreate = await http('POST', '/staff/accounts', {
+    token: sa.token,
+    body: { display_name: 'کارشناس CRM تست', pin: '806606', role: 'crm_specialist' },
+  });
+  assert.strictEqual(crmCreate.status, 201, `Creating crm_specialist failed: ${JSON.stringify(crmCreate.json)}`);
+  const crm = await loginStaff('806606', '203.0.113.6');
+  assert.strictEqual(crm.staff_role, 'crm_specialist');
+  for (const allowed of [
+    ['GET', '/staff/leads'],
+    ['GET', '/staff/retention'],
+    ['GET', '/staff/overview'],
+    ['GET', '/staff/sms-logs'],
+    ['GET', '/staff/export?type=members'],
+  ]) {
+    const r = await http(allowed[0], allowed[1], { token: crm.token });
+    assert.strictEqual(r.status, 200, `CRM specialist must get 200 on ${allowed[0]} ${allowed[1]}, got ${r.status}`);
+  }
+  assert.strictEqual((await http('POST', '/staff/campaigns/preview', { token: crm.token, body: { test_mobile: '09173500948' } })).status, 200);
+  for (const saOnly of ['/staff/accounts', '/staff/audit-logs', '/staff/backups', '/staff/export?type=audit_logs']) {
+    const r = await http('GET', saOnly, { token: crm.token });
+    assert.strictEqual(r.status, 403, `CRM specialist must get 403 on ${saOnly}, got ${r.status}`);
+  }
+  console.log('✅ 7. Receptionist Front-Desk Isolation, Export Policy & CRM Specialist Role: Verified');
+
+  console.log('\n🛡️  ALL 7/7 SECURITY AUDIT TESTS PASSED!');
 } finally {
   serverProc.kill();
   await new Promise((r) => setTimeout(r, 250));

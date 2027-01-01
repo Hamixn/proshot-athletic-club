@@ -26,6 +26,7 @@ interface StaffAccountRow {
 const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'super_admin', label: 'مدیر کل (دسترسی کامل)' },
   { value: 'branch_manager', label: 'مدیر شعبه' },
+  { value: 'crm_specialist', label: 'کارشناس CRM (پیگیری، لیدها، پیامک و خروجی)' },
   { value: 'branch_reporter', label: 'گزارش شعبه جداگانه (فقط خواندنی)' },
   { value: 'trainer', label: 'مربی' },
   { value: 'receptionist', label: 'پذیرش' },

@@ -60,6 +60,7 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
   onUpdated,
 }) => {
   const canMutateOps = staffRole !== 'trainer' && staffRole !== 'branch_reporter';
+  const canManageCrm = staffRole === 'super_admin' || staffRole === 'branch_manager' || staffRole === 'crm_specialist';
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -496,7 +497,7 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
                           </div>
                         </div>
 
-                        {canMutateOps && ms.status === 'active' && (
+                        {canManageCrm && ms.status === 'active' && (
                           freezeTargetId === ms.id ? (
                             <div className="flex items-center gap-2 pt-1">
                               <input
@@ -527,7 +528,7 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
                           )
                         )}
 
-                        {canMutateOps && ms.status === 'frozen' && (
+                        {canManageCrm && ms.status === 'frozen' && (
                           <Button size="sm" variant="secondary" loading={busyFreeze} onClick={() => handleUnfreeze(ms.id)}>
                             رفع فریز و تمدید اعتبار
                           </Button>
@@ -564,7 +565,7 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
               )}
 
               {/* SMS History */}
-              {Array.isArray(data.sms_logs) && data.sms_logs.length > 0 && (
+              {canManageCrm && Array.isArray(data.sms_logs) && data.sms_logs.length > 0 && (
                 <div className="space-y-2">
                   <h4 className="text-xs font-black text-[#C9A96A] flex items-center gap-1.5">
                     <MessageSquare className="w-3.5 h-3.5" />
