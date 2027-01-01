@@ -111,6 +111,8 @@ export const SCHEMA_TABLES = [
   'staff_users',
   'member_notes',
   'follow_ups',
+  'sms_logs',
+  'payments',
 ] as const;
 
 export function initDatabase(): void {
@@ -388,6 +390,34 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- 21. CRM SMS Delivery & Campaign Logs (OTP codes never stored)
+    CREATE TABLE IF NOT EXISTS sms_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER DEFAULT NULL,
+      mobile TEXT NOT NULL,
+      pattern_code TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      sent INTEGER NOT NULL DEFAULT 0,
+      error TEXT DEFAULT NULL,
+      campaign_id TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- 22. CRM Payments & Daily Shift Ledger
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER NOT NULL,
+      branch_id INTEGER NOT NULL,
+      membership_id INTEGER DEFAULT NULL,
+      registration_id INTEGER DEFAULT NULL,
+      amount_toman INTEGER NOT NULL CHECK (amount_toman > 0),
+      method TEXT NOT NULL,
+      staff_id INTEGER NOT NULL,
+      staff_name TEXT NOT NULL,
+      note TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     -- Essential Performance Indexes
     CREATE INDEX IF NOT EXISTS idx_members_mobile ON members(mobile_normalized);
     CREATE INDEX IF NOT EXISTS idx_memberships_member ON memberships(member_id, is_current);
@@ -401,6 +431,10 @@ export function initDatabase(): void {
     CREATE INDEX IF NOT EXISTS idx_reg_status_created ON membership_registrations(status, created_at);
     CREATE INDEX IF NOT EXISTS idx_notes_member ON member_notes(member_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_followups_member ON follow_ups(member_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_sms_logs_mobile ON sms_logs(mobile, created_at);
+    CREATE INDEX IF NOT EXISTS idx_sms_logs_member ON sms_logs(member_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payments_branch_date ON payments(branch_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payments_member ON payments(member_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
   `);
 
@@ -430,6 +464,32 @@ export function initDatabase(): void {
   if (!auditCols.includes('category')) {
     db.exec('ALTER TABLE audit_logs ADD COLUMN category TEXT DEFAULT NULL;');
   }
+  const leadCols = (db.prepare('PRAGMA table_info(consultation_leads)').all() as Array<{ name: string }>).map((c) => c.name);
+  if (!leadCols.includes('source')) {
+    db.exec("ALTER TABLE consultation_leads ADD COLUMN source TEXT NOT NULL DEFAULT 'website';");
+  }
+  if (!leadCols.includes('stage')) {
+    db.exec("ALTER TABLE consultation_leads ADD COLUMN stage TEXT NOT NULL DEFAULT 'new';");
+  }
+  if (!leadCols.includes('next_follow_up_at')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN next_follow_up_at TEXT DEFAULT NULL;');
+  }
+  if (!leadCols.includes('assigned_staff_id')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN assigned_staff_id INTEGER DEFAULT NULL;');
+  }
+  if (!leadCols.includes('assigned_staff_name')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN assigned_staff_name TEXT DEFAULT NULL;');
+  }
+  if (!leadCols.includes('converted_member_id')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN converted_member_id INTEGER DEFAULT NULL;');
+  }
+  if (!leadCols.includes('lost_reason')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN lost_reason TEXT DEFAULT NULL;');
+  }
+  if (!leadCols.includes('updated_at')) {
+    db.exec('ALTER TABLE consultation_leads ADD COLUMN updated_at TEXT DEFAULT NULL;');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_leads_stage ON consultation_leads(stage, branch_slug);');
 
   seedInitialData();
 }

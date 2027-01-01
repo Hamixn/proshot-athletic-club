@@ -9,6 +9,9 @@ import {
   CreditCard,
   Clock,
   FileText,
+  Snowflake,
+  Wallet,
+  MessageSquare,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { toPersianDigits } from '../../lib/jalali';
@@ -22,6 +25,8 @@ export type FollowUpReason = 'expiring' | 'inactive' | 'winback' | 'manual';
 interface MemberProfileDrawerProps {
   memberId: number | null;
   defaultReason?: FollowUpReason;
+  staffRole?: string;
+  defaultBranchId?: number;
   onClose: () => void;
   onUpdated?: () => void;
 }
@@ -49,9 +54,12 @@ const SNOOZE_OPTIONS: Array<{ days: number; label: string }> = [
 export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
   memberId,
   defaultReason = 'manual',
+  staffRole = 'receptionist',
+  defaultBranchId = 1,
   onClose,
   onUpdated,
 }) => {
+  const canMutateOps = staffRole !== 'trainer' && staffRole !== 'branch_reporter';
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +71,16 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
   const [selectedOutcome, setSelectedOutcome] = useState('called');
   const [snoozeDays, setSnoozeDays] = useState<number>(3);
   const [savingFollowUp, setSavingFollowUp] = useState(false);
+
+  const [freezeTargetId, setFreezeTargetId] = useState<number | null>(null);
+  const [freezeReason, setFreezeReason] = useState('');
+  const [busyFreeze, setBusyFreeze] = useState(false);
+
+  const [showQuickPay, setShowQuickPay] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<'pos' | 'cash' | 'card_to_card'>('pos');
+  const [payNote, setPayNote] = useState('');
+  const [savingPay, setSavingPay] = useState(false);
 
   const loadProfile = useCallback(async () => {
     if (!memberId) return;
@@ -132,6 +150,69 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
       setError(err?.message || 'خطا در ثبت نتیجه تماس');
     } finally {
       setSavingFollowUp(false);
+    }
+  };
+
+  const handleFreeze = async (msId: number) => {
+    if (!freezeReason.trim()) return;
+    setBusyFreeze(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.post(`/staff/memberships/${msId}/freeze`, { reason: freezeReason.trim() });
+      setFreezeTargetId(null);
+      setFreezeReason('');
+      setNotice(res.message || 'اشتراک فریز شد.');
+      await loadProfile();
+      onUpdated?.();
+    } catch (err: any) {
+      setError(err?.message || 'خطا در فریز اشتراک');
+    } finally {
+      setBusyFreeze(false);
+    }
+  };
+
+  const handleUnfreeze = async (msId: number) => {
+    setBusyFreeze(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.post(`/staff/memberships/${msId}/unfreeze`, {});
+      setNotice(res.message || 'فریز برداشته شد.');
+      await loadProfile();
+      onUpdated?.();
+    } catch (err: any) {
+      setError(err?.message || 'خطا در رفع فریز');
+    } finally {
+      setBusyFreeze(false);
+    }
+  };
+
+  const handleQuickPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payAmount) return;
+    setSavingPay(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.post('/staff/payments', {
+        member_id: memberId,
+        branch_id: currentMs?.branch_id || defaultBranchId,
+        membership_id: currentMs?.id || null,
+        amount_toman: payAmount,
+        method: payMethod,
+        note: payNote.trim() || undefined,
+      });
+      setPayAmount('');
+      setPayNote('');
+      setShowQuickPay(false);
+      setNotice('پرداخت در صندوق ثبت شد.');
+      await loadProfile();
+      onUpdated?.();
+    } catch (err: any) {
+      setError(err?.message || 'خطا در ثبت پرداخت');
+    } finally {
+      setSavingPay(false);
     }
   };
 
@@ -342,30 +423,167 @@ export const MemberProfileDrawer: React.FC<MemberProfileDrawerProps> = ({
 
               {/* Memberships */}
               <div className="space-y-2">
-                <h4 className="text-xs font-black text-[#C9A96A] flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>سابقه اشتراک‌ها ({toPersianDigits(data.memberships.length)})</span>
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-black text-[#C9A96A] flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>سابقه اشتراک‌ها ({toPersianDigits(data.memberships.length)})</span>
+                  </h4>
+                  {canMutateOps && (
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickPay((v) => !v)}
+                      className="text-[11px] font-bold text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>{showQuickPay ? 'بستن فرم پرداخت' : 'ثبت پرداخت سریع'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {canMutateOps && showQuickPay && (
+                  <form onSubmit={handleQuickPayment} className="p-3 rounded-[2px] border border-emerald-500/30 bg-[#0F1512] space-y-2 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        dir="ltr"
+                        required
+                        placeholder="مبلغ (تومان)"
+                        value={payAmount}
+                        onChange={(e) => setPayAmount(e.target.value)}
+                        className="h-[38px] px-2.5 bg-[#070708] border border-[#EDE8DF]/18 rounded-[2px] text-[#EDE8DF]"
+                      />
+                      <select
+                        value={payMethod}
+                        onChange={(e) => setPayMethod(e.target.value as any)}
+                        className="h-[38px] px-2 bg-[#070708] border border-[#EDE8DF]/18 rounded-[2px] text-[#EDE8DF]"
+                      >
+                        <option value="pos">کارت‌خوان (POS)</option>
+                        <option value="cash">نقدی</option>
+                        <option value="card_to_card">کارت‌به‌کارت</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="توضیح (اختیاری)"
+                      value={payNote}
+                      onChange={(e) => setPayNote(e.target.value)}
+                      className="w-full h-[38px] px-2.5 bg-[#070708] border border-[#EDE8DF]/18 rounded-[2px] text-[#EDE8DF]"
+                    />
+                    <Button type="submit" size="sm" loading={savingPay}>ثبت در صندوق</Button>
+                  </form>
+                )}
+
                 {data.memberships.length === 0 ? (
                   <p className="text-xs text-[#8A857B]">اشتراکی ثبت نشده است.</p>
                 ) : (
                   <div className="divide-y divide-[#EDE8DF]/10 border border-[#EDE8DF]/10 rounded-[2px] bg-[#111113]">
                     {data.memberships.map((ms: any) => (
-                      <div key={ms.id} className="p-3 flex items-center justify-between gap-2 text-xs">
-                        <div>
-                          <p className="font-bold text-[#EDE8DF]">{ms.plan_name || 'اشتراک باشگاه'}</p>
-                          <p className="text-[11px] text-[#8A857B]">
-                            {ms.branch_name} · {ms.starts_at_jalali} تا {ms.expires_at_jalali}
-                          </p>
+                      <div key={ms.id} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-[#EDE8DF]">{ms.plan_name || 'اشتراک باشگاه'}</p>
+                            <p className="text-[11px] text-[#8A857B]">
+                              {ms.branch_name} · {ms.starts_at_jalali} تا {ms.expires_at_jalali}
+                            </p>
+                            {ms.status === 'frozen' && ms.freeze_reason && (
+                              <p className="text-[11px] text-amber-300 mt-0.5">دلیل فریز: {ms.freeze_reason}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <Badge variant={ms.status === 'active' ? 'success' : ms.status === 'frozen' ? 'warning' : 'danger'}>
+                              {ms.status === 'active' ? 'فعال' : ms.status === 'frozen' ? 'فریز شده' : ms.status}
+                            </Badge>
+                          </div>
                         </div>
-                        <Badge variant={ms.status === 'active' ? 'success' : 'danger'}>
-                          {ms.status === 'active' ? 'فعال' : ms.status}
-                        </Badge>
+
+                        {canMutateOps && ms.status === 'active' && (
+                          freezeTargetId === ms.id ? (
+                            <div className="flex items-center gap-2 pt-1">
+                              <input
+                                type="text"
+                                placeholder="دلیل فریز (مثلاً سفر یا آسیب‌دیدگی)"
+                                value={freezeReason}
+                                onChange={(e) => setFreezeReason(e.target.value)}
+                                className="flex-1 h-[34px] px-2.5 bg-[#070708] border border-[#EDE8DF]/18 rounded-[2px] text-[11px] text-[#EDE8DF]"
+                              />
+                              <Button size="sm" loading={busyFreeze} onClick={() => handleFreeze(ms.id)}>تأیید</Button>
+                              <button
+                                type="button"
+                                onClick={() => { setFreezeTargetId(null); setFreezeReason(''); }}
+                                className="text-[11px] text-[#8A857B] hover:text-[#EDE8DF] cursor-pointer"
+                              >
+                                لغو
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFreezeTargetId(ms.id)}
+                              className="text-[11px] text-sky-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Snowflake className="w-3 h-3" />
+                              <span>فریز اشتراک</span>
+                            </button>
+                          )
+                        )}
+
+                        {canMutateOps && ms.status === 'frozen' && (
+                          <Button size="sm" variant="secondary" loading={busyFreeze} onClick={() => handleUnfreeze(ms.id)}>
+                            رفع فریز و تمدید اعتبار
+                          </Button>
+                        )}
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+
+              {/* Payments History */}
+              {Array.isArray(data.payments) && data.payments.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black text-[#C9A96A] flex items-center gap-1.5">
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>سابقه پرداخت‌ها ({toPersianDigits(data.payments.length)})</span>
+                  </h4>
+                  <div className="divide-y divide-[#EDE8DF]/10 border border-[#EDE8DF]/10 rounded-[2px] bg-[#111113]">
+                    {data.payments.map((p: any) => (
+                      <div key={p.id} className="px-3 py-2 flex items-center justify-between text-xs gap-2">
+                        <div>
+                          <span className="font-bold text-emerald-400">
+                            {toPersianDigits(Number(p.amount_toman).toLocaleString('en-US'))} تومان
+                          </span>
+                          <span className="text-[11px] text-[#8A857B] mr-2">
+                            {p.method === 'pos' ? 'کارت‌خوان' : p.method === 'cash' ? 'نقدی' : 'کارت‌به‌کارت'}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#8A857B]">{p.created_at_jalali}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* SMS History */}
+              {Array.isArray(data.sms_logs) && data.sms_logs.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black text-[#C9A96A] flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>سابقه پیامک‌ها ({toPersianDigits(data.sms_logs.length)})</span>
+                  </h4>
+                  <div className="divide-y divide-[#EDE8DF]/10 border border-[#EDE8DF]/10 rounded-[2px] bg-[#111113]">
+                    {data.sms_logs.map((s: any) => (
+                      <div key={s.id} className="px-3 py-2 flex items-center justify-between text-xs gap-2">
+                        <span className="text-[#EDE8DF]">
+                          {s.kind} <span dir="ltr" className="text-[10px] text-[#8A857B]">(#{s.pattern_code})</span>
+                        </span>
+                        <span className="text-[11px] text-[#8A857B]">
+                          {s.sent ? 'ارسال شد' : 'ثبت‌شده'} · {s.created_at_jalali}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Recent Check-ins */}
               <div className="space-y-2">

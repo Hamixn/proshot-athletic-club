@@ -831,7 +831,8 @@ const dornaRes = await handleApiRequest('POST', '/api/v1/auth/staff-login', new 
 const dornaHeader = `Bearer ${dornaRes.body.token}`;
 await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, dornaHeader);
 await handleApiRequest('POST', '/api/v1/staff/members/101/notes', new URLSearchParams(), { body: 'تست لاگ ورود اطلاعات' }, dornaHeader);
-await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, dornaHeader);
+await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, staffAuthHeader);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=careers'), {}, dornaHeader)).status, 403, 'Receptionist bulk export must be blocked (Phase 4)');
 await handleApiRequest('POST', '/api/v1/auth/staff-logout', new URLSearchParams(), {}, dornaHeader);
 await handleApiRequest('POST', '/api/v1/auth/logout', new URLSearchParams(), {}, authHeader);
 
@@ -934,5 +935,167 @@ assert.ok(rbacAudit.body.data.some((l) => l.action === 'access_denied'), 'access
 assert.ok(rbacAudit.body.data.some((l) => l.action === 'staff_login' && l.actor_name === 'مدیر کل ۱'));
 assert.ok(rbacAudit.body.data.some((l) => l.action === 'staff_login' && l.details && l.details.includes('مربی')));
 console.log('✅ 20. Four-Tier Admin RBAC (2x Super Admin, Branch Manager, Branch Reporter, Trainer), Scoping & Audit Trail: Verified');
+
+// 21. CRM Phase 2: Leads Pipeline & Auto-Conversion on OTP Signup
+const leadMobile = '09170005544';
+const leadNorm = '+989170005544';
+const leadCreate = await handleApiRequest('POST', '/api/v1/staff/leads', new URLSearchParams(), {
+  full_name: 'مشتری بالقوه تست',
+  mobile: leadMobile,
+  branch_slug: 'plus-women',
+  source: 'instagram',
+  goal: 'کاهش وزن',
+  notes: 'تماس عصر',
+}, dornaHeader);
+assert.strictEqual(leadCreate.status, 201);
+const leadId = leadCreate.body.lead.id;
+assert.strictEqual(leadCreate.body.lead.stage, 'new');
+assert.strictEqual(leadCreate.body.lead.source, 'instagram');
+
+const leadMove = await handleApiRequest('POST', `/api/v1/staff/leads/${leadId}/stage`, new URLSearchParams(), {
+  stage: 'visited',
+}, dornaHeader);
+assert.strictEqual(leadMove.status, 200);
+assert.strictEqual(leadMove.body.lead.stage, 'visited');
+
+// Signup with the same phone must auto-convert the lead to 'joined'
+await handleApiRequest('POST', '/api/v1/auth/request-otp', new URLSearchParams(), { phone: leadMobile });
+const leadOtp = await handleApiRequest('POST', '/api/v1/auth/verify-otp', new URLSearchParams(), { phone: leadMobile, code: '12345' });
+assert.strictEqual(leadOtp.status, 200);
+const convertedMemberId = leadOtp.body.member.id;
+
+const leadsAfter = await handleApiRequest('GET', '/api/v1/staff/leads', new URLSearchParams('stage=joined'), {}, sa1H);
+assert.strictEqual(leadsAfter.status, 200);
+const convertedLead = leadsAfter.body.leads.find((l) => l.id === leadId);
+assert.ok(convertedLead, 'Lead must auto-convert to joined after OTP signup');
+assert.strictEqual(convertedLead.converted_member_id, convertedMemberId);
+assert.ok(leadsAfter.body.stats.conversion_rate > 0);
+
+// Cleanup Phase 2 test rows
+db.prepare('DELETE FROM consultation_leads WHERE id = ?').run(leadId);
+db.prepare('DELETE FROM otp_codes WHERE mobile_normalized = ?').run(leadNorm);
+db.prepare('DELETE FROM members WHERE id = ?').run(convertedMemberId);
+console.log('✅ 21. CRM Phase 2 (Leads Pipeline, Stage Move, Auto-Convert & Stats): Verified');
+
+// 22. CRM Phase 3: SMS Logs (No OTP Code Stored) & Admin-Only Campaigns (Cap 500)
+const otpSmsRows = db.prepare("SELECT * FROM sms_logs WHERE mobile = ? AND kind = 'otp'").all(leadNorm);
+assert.ok(otpSmsRows.length >= 1, 'OTP SMS attempt must be written to sms_logs');
+for (const row of otpSmsRows) {
+  assert.ok(!String(row.pattern_code || '').includes('12345'), 'sms_logs must NEVER store OTP code');
+  assert.ok(!String(row.error || '').includes('12345'), 'sms_logs must NEVER store OTP code');
+}
+
+// Receptionist blocked from campaigns & sms-logs
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/campaigns/preview', new URLSearchParams(), { test_mobile: '09173500948' }, dornaHeader)).status, 403);
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/campaigns/send', new URLSearchParams(), { test_mobile: '09173500948', pattern_code: '118', confirm: true }, dornaHeader)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/sms-logs', new URLSearchParams(), {}, dornaHeader)).status, 403);
+
+// Admin preview & test_mobile send
+const prevRes = await handleApiRequest('POST', '/api/v1/staff/campaigns/preview', new URLSearchParams(), { test_mobile: '09173500948' }, sa1H);
+assert.strictEqual(prevRes.status, 200);
+assert.strictEqual(prevRes.body.total_count, 1);
+
+const cmpNoConfirm = await handleApiRequest('POST', '/api/v1/staff/campaigns/send', new URLSearchParams(), { test_mobile: '09173500948', pattern_code: '118' }, sa1H);
+assert.strictEqual(cmpNoConfirm.status, 400);
+
+const cmpSend = await handleApiRequest('POST', '/api/v1/staff/campaigns/send', new URLSearchParams(), {
+  test_mobile: '09173500948',
+  pattern_code: '118',
+  confirm: true,
+}, sa1H);
+assert.strictEqual(cmpSend.status, 200);
+assert.strictEqual(cmpSend.body.total, 1);
+
+// Cap 500 check: seed 501 temporary members with test mobile prefix and confirm 400 rejection
+const bulkInsert = db.prepare("INSERT INTO members (external_id, first_name, last_name, mobile, mobile_normalized, is_verified) VALUES (?, 'کپ', 'تست', ?, ?, 0)");
+db.exec('BEGIN');
+for (let i = 0; i < 501; i++) {
+  const num = `0999000${String(i).padStart(4, '0')}`;
+  bulkInsert.run(`CAP-${i}`, num, `+98${num.slice(1)}`);
+}
+db.exec('COMMIT');
+const overCapRes = await handleApiRequest('POST', '/api/v1/staff/campaigns/send', new URLSearchParams(), {
+  status: 'never_activated',
+  pattern_code: '118',
+  confirm: true,
+}, sa1H);
+assert.strictEqual(overCapRes.status, 400, 'Campaign > 500 recipients must be rejected');
+db.prepare("DELETE FROM members WHERE external_id LIKE 'CAP-%'").run();
+
+// Verify SMS logs endpoint & profile timeline inclusion
+const smsListRes = await handleApiRequest('GET', '/api/v1/staff/sms-logs', new URLSearchParams('limit=20'), {}, sa1H);
+assert.strictEqual(smsListRes.status, 200);
+assert.ok(smsListRes.body.data.some((s) => s.kind === 'campaign' && s.campaign_id === cmpSend.body.campaign_id));
+const profWithSms = await handleApiRequest('GET', '/api/v1/staff/members/101/profile', new URLSearchParams(), {}, sa1H);
+assert.ok(Array.isArray(profWithSms.body.sms_logs), 'Profile must include sms_logs array');
+assert.ok(Array.isArray(profWithSms.body.payments), 'Profile must include payments array');
+
+// Cleanup Phase 3 logs
+db.prepare('DELETE FROM sms_logs WHERE mobile = ? OR campaign_id = ?').run(leadNorm, cmpSend.body.campaign_id);
+console.log('✅ 22. CRM Phase 3 (SMS Logs Without OTP Code, Campaign Preview/Send, 500 Cap & RBAC): Verified');
+
+// 23. CRM Phase 4: Payments Ledger, Freeze/Unfreeze Date Extension & Branch Permissions
+const badPay = await handleApiRequest('POST', '/api/v1/staff/payments', new URLSearchParams(), {
+  member_id: 101,
+  branch_id: 1,
+  amount_toman: 0,
+  method: 'cash',
+}, dornaHeader);
+assert.strictEqual(badPay.status, 400, 'Payment amount <= 0 must return 400');
+
+const goodPay = await handleApiRequest('POST', '/api/v1/staff/payments', new URLSearchParams(), {
+  member_id: 101,
+  branch_id: 1,
+  amount_toman: 4500000,
+  method: 'pos',
+  note: 'تست صندوق',
+}, dornaHeader);
+assert.strictEqual(goodPay.status, 201);
+const payId = goodPay.body.payment.id;
+
+// Branch-scoped manager (premium = branch 1) cannot write or read branch 2 payments
+assert.strictEqual((await handleApiRequest('POST', '/api/v1/staff/payments', new URLSearchParams(), {
+  member_id: 101, branch_id: 2, amount_toman: 100000, method: 'cash',
+}, bmH)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/payments', new URLSearchParams('branch_id=2'), {}, bmH)).status, 403);
+
+const payReport = await handleApiRequest('GET', '/api/v1/staff/payments', new URLSearchParams(), {}, sa1H);
+assert.strictEqual(payReport.status, 200);
+assert.ok(payReport.body.total_range_toman >= 4500000);
+assert.ok(payReport.body.monthly_by_branch.length >= 1);
+
+// Freeze & unfreeze extends expires_at by exact frozen days
+const baseToday = new Date().toISOString().slice(0, 10);
+const origExp = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+const msTestId = Number(db.prepare(`
+  INSERT INTO memberships (member_id, branch_id, external_id, plan_name, status, starts_at, expires_at, is_current)
+  VALUES (101, 1, 'FRZ-TEST', 'تست فریز', 'active', ?, ?, 0)
+`).run(baseToday, origExp).lastInsertRowid);
+
+// Missing reason rejected
+assert.strictEqual((await handleApiRequest('POST', `/api/v1/staff/memberships/${msTestId}/freeze`, new URLSearchParams(), { reason: '' }, sa1H)).status, 400);
+const frzRes = await handleApiRequest('POST', `/api/v1/staff/memberships/${msTestId}/freeze`, new URLSearchParams(), { reason: 'سفر کاری' }, sa1H);
+assert.strictEqual(frzRes.status, 200);
+assert.strictEqual(frzRes.body.membership.status, 'frozen');
+
+// Backdate freeze_starts_at by 5 days to test automatic +5 day extension on unfreeze
+const fiveDaysAgo = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+const expectedNewExp = new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10);
+db.prepare('UPDATE memberships SET freeze_starts_at = ? WHERE id = ?').run(fiveDaysAgo, msTestId);
+
+const unfrzRes = await handleApiRequest('POST', `/api/v1/staff/memberships/${msTestId}/unfreeze`, new URLSearchParams(), {}, sa1H);
+assert.strictEqual(unfrzRes.status, 200);
+assert.strictEqual(unfrzRes.body.extended_days, 5);
+assert.strictEqual(unfrzRes.body.membership.status, 'active');
+assert.strictEqual(unfrzRes.body.membership.expires_at, expectedNewExp);
+
+// Receptionist blocked from backups & CSV export (Phase 4)
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/backups', new URLSearchParams(), {}, dornaHeader)).status, 403);
+assert.strictEqual((await handleApiRequest('GET', '/api/v1/staff/export', new URLSearchParams('type=members'), {}, dornaHeader)).status, 403);
+
+// Cleanup Phase 4 test rows
+db.prepare('DELETE FROM payments WHERE id = ?').run(payId);
+db.prepare('DELETE FROM memberships WHERE id = ?').run(msTestId);
+console.log('✅ 23. CRM Phase 4 (Payments Ledger, Freeze/Unfreeze Extension & Permissions): Verified');
 
 console.log('\n🎉 ALL STANDALONE TEST SUITES COMPLETED AND VERIFIED SUCCESSFULLY!');

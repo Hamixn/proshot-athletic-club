@@ -11,6 +11,9 @@ import { StaffFeedbackManager } from '../components/staff/StaffFeedbackManager';
 import { StaffRegistrationsManager } from '../components/staff/StaffRegistrationsManager';
 import { StaffOverview } from '../components/staff/StaffOverview';
 import { StaffRetention } from '../components/staff/StaffRetention';
+import { StaffLeads } from '../components/staff/StaffLeads';
+import { StaffPayments } from '../components/staff/StaffPayments';
+import { StaffCampaigns } from '../components/staff/StaffCampaigns';
 import { StaffAccountsManager } from '../components/staff/StaffAccountsManager';
 import { StaffAuditLogs } from '../components/staff/StaffAuditLogs';
 import { MemberProfileDrawer, FollowUpReason } from '../components/staff/MemberProfileDrawer';
@@ -27,7 +30,7 @@ interface StaffCheckinProps {
 }
 
 type StaffRoleType = 'super_admin' | 'branch_manager' | 'branch_reporter' | 'trainer' | 'receptionist';
-type StaffTabId = 'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'overview' | 'plans' | 'feedback' | 'careers' | 'accounts' | 'audit';
+type StaffTabId = 'scanner' | 'lookup' | 'today' | 'registrations' | 'retention' | 'leads' | 'payments' | 'overview' | 'plans' | 'feedback' | 'careers' | 'campaigns' | 'accounts' | 'audit';
 
 export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
   const [staffAuthed, setStaffAuthed] = useState<boolean>(() => Boolean(api.getStaffToken()));
@@ -407,10 +410,13 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 { id: 'today', label: 'حاضرین امروز' },
                 { id: 'registrations', label: 'ثبت‌نام‌ها', badge: pendingRegsCount },
                 { id: 'retention', label: 'پیگیری اعضا' },
+                { id: 'leads', label: 'مشتریان بالقوه' },
+                { id: 'payments', label: 'صندوق و پرداخت‌ها' },
                 { id: 'overview', label: 'گزارش آماری' },
                 { id: 'plans', label: 'ثبت برنامه' },
                 { id: 'feedback', label: 'نظرات اعضا' },
                 { id: 'careers', label: 'استخدام' },
+                { id: 'campaigns', label: 'پیامک گروهی' },
                 { id: 'accounts', label: 'کدهای ورود' },
                 { id: 'audit', label: 'گزارش فعالیت‌ها' },
               ] as Array<{ id: StaffTabId; label: string; badge?: number }>)
@@ -506,11 +512,33 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
                 />
               )}
 
+              {activeTab === 'leads' && (
+                <StaffLeads
+                  branches={branches}
+                  lockedBranchId={lockedBranchId}
+                  selectedBranchId={selectedBranchId}
+                />
+              )}
+
+              {activeTab === 'payments' && (
+                <StaffPayments
+                  branches={branches}
+                  lockedBranchId={lockedBranchId}
+                  selectedBranchId={selectedBranchId}
+                  staffRole={staffRole}
+                  onOpenProfile={staffRole !== 'branch_reporter' ? (memberId) => setProfileDrawer({ memberId, reason: 'manual' }) : undefined}
+                />
+              )}
+
+              {activeTab === 'campaigns' && staffRole === 'super_admin' && (
+                <StaffCampaigns branches={branches} />
+              )}
+
               {activeTab === 'overview' && (
                 <StaffOverview
                   branchId={selectedBranchId}
                   isScopedBranch={lockedBranchId !== null || staffRole === 'branch_reporter' || staffRole === 'branch_manager'}
-                  canExportCareers={staffRole !== 'branch_reporter'}
+                  canExportCareers={staffRole === 'super_admin'}
                   onOpenProfile={staffRole !== 'branch_reporter' ? (memberId) => setProfileDrawer({ memberId, reason: 'expiring' }) : undefined}
                   onOpenRetention={allowedTabs.includes('retention') ? () => setActiveTab('retention') : undefined}
                 />
@@ -605,6 +633,8 @@ export const StaffCheckin: React.FC<StaffCheckinProps> = ({ onBackToSite }) => {
       <MemberProfileDrawer
         memberId={profileDrawer.memberId}
         defaultReason={profileDrawer.reason}
+        staffRole={staffRole}
+        defaultBranchId={lockedBranchId || selectedBranchId || 1}
         onClose={() => setProfileDrawer({ memberId: null, reason: 'manual' })}
         onUpdated={() => setRetentionRefreshKey((k) => k + 1)}
       />

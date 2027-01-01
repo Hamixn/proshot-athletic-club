@@ -20,15 +20,44 @@ import {
 } from '../frontend/src/data/plans.ts';
 import {
   getPanelPayamakConfig,
+  registerSmsLogger,
   sendOtpSms,
+  sendPatternSms,
   sendWelcomeSms,
   sendRenewalReminderSms,
   sendCareersReceivedSms,
   sendPlanReadySms,
   sendBirthdaySms,
+  sendInactiveMissYouSms,
+  sendWinbackSms,
 } from './sms.ts';
 
 initDatabase();
+
+registerSmsLogger((rec) => {
+  try {
+    const mobileNorm = normalizePhone(rec.mobile);
+    let memberId = rec.memberId ?? null;
+    if (!memberId && mobileNorm) {
+      const m = db.prepare('SELECT id FROM members WHERE mobile_normalized = ? LIMIT 1').get(mobileNorm) as { id: number } | undefined;
+      memberId = m?.id ?? null;
+    }
+    db.prepare(`
+      INSERT INTO sms_logs (member_id, mobile, pattern_code, kind, sent, error, campaign_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      memberId,
+      mobileNorm || String(rec.mobile || ''),
+      String(rec.patternCode || ''),
+      String(rec.kind || 'pattern'),
+      rec.sent ? 1 : 0,
+      rec.error ? String(rec.error).slice(0, 250) : null,
+      rec.campaignId ?? null
+    );
+  } catch {
+    // Non-blocking SMS log write
+  }
+});
 
 const QR_SECRET = process.env.PROSHOT_QR_SECRET || 'proshot_standalone_hmac_secret_v1';
 const SESSION_SECRET = process.env.PROSHOT_SESSION_SECRET || 'proshot_session_secret_v1';
@@ -71,11 +100,11 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 export const STAFF_ALLOWED_TABS: Record<StaffRole, string[]> = {
-  super_admin: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers', 'accounts', 'audit'],
-  branch_manager: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers'],
-  branch_reporter: ['overview', 'today', 'retention'],
+  super_admin: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers', 'campaigns', 'accounts', 'audit'],
+  branch_manager: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers'],
+  branch_reporter: ['overview', 'today', 'retention', 'payments'],
   trainer: ['plans', 'lookup'],
-  receptionist: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'overview', 'plans', 'feedback', 'careers'],
+  receptionist: ['scanner', 'lookup', 'today', 'registrations', 'retention', 'leads', 'payments', 'overview', 'plans', 'feedback', 'careers'],
 };
 
 function checkStaffPermission(
@@ -94,9 +123,16 @@ function checkStaffPermission(
     endpoint.startsWith('/staff/backups') ||
     endpoint === '/staff/cleanup-test-data' ||
     endpoint === '/staff/members/import' ||
+    endpoint.startsWith('/staff/campaigns') ||
+    endpoint === '/staff/sms-logs' ||
     (endpoint === '/staff/export' && searchParams.get('type') === 'audit_logs')
   ) {
     return 'این بخش صرفاً در اختیار مدیر کل است.';
+  }
+
+  // Phase 4 privacy rule: bulk CSV export is restricted to Super Admin (and read-only branch_reporter for members/attendance)
+  if (staffRole === 'receptionist' && endpoint === '/staff/export') {
+    return 'دریافت خروجی اکسل انبوه صرفاً در اختیار مدیر کل است.';
   }
 
   if (staffRole === 'branch_reporter') {
@@ -105,6 +141,7 @@ function checkStaffPermission(
       (endpoint === '/staff/overview' ||
         endpoint === '/checkin/today' ||
         endpoint === '/staff/retention' ||
+        endpoint === '/staff/payments' ||
         (endpoint === '/staff/export' && ['members', 'attendance'].includes(String(searchParams.get('type') || ''))));
     return isReadOnlyAllowed ? null : 'حساب گزارش شعبه فقط دسترسی خواندنی به گزارش و آمار شعبه دارد.';
   }
@@ -118,7 +155,7 @@ function checkStaffPermission(
     return isTrainerAllowed ? null : 'دسترسی مربیان محدود به ثبت برنامه، جستجوی شاگردان و یادداشت تمرینی است.';
   }
 
-  // branch_manager & receptionist have full operational access (branch_manager is additionally branch-scoped)
+  // branch_manager & receptionist have full operational access (branch_manager/branch-locked receptionist are branch-scoped)
   return null;
 }
 
@@ -214,7 +251,13 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   feedback_submit: 'ثبت نظر/پیشنهاد عضو',
   feedback_reply: 'پاسخ مدیریت به نظر عضو',
   lead_submit: 'ثبت درخواست مشاوره',
+  lead_create: 'ثبت سرنخ جدید در پنل',
+  lead_stage_update: 'تغییر مرحله سرنخ فروش',
   leads_list_view: 'مشاهده لیست سرنخ‌ها',
+  campaign_send: 'ارسال کمپین پیامکی گروهی',
+  payment_create: 'ثبت پرداخت در صندوق',
+  membership_freeze: 'فریز موقت اشتراک',
+  membership_unfreeze: 'رفع فریز و تمدید اعتبار اشتراک',
   career_submit: 'ثبت درخواست استخدام',
   careers_list_view: 'مشاهده لیست متقاضیان استخدام',
   data_export: 'خروجی اکسل (CSV)',
@@ -454,15 +497,115 @@ function csvCell(val: unknown): string {
   return s;
 }
 
-export async function runDailyReminders(): Promise<{ renewalSent: number; birthdaySent: number }> {
+function daysBetweenIso(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = String(startIso).slice(0, 10).split('-').map(Number);
+  const [ey, em, ed] = String(endIso).slice(0, 10).split('-').map(Number);
+  const s = Date.UTC(sy, sm - 1, sd);
+  const e = Date.UTC(ey, em - 1, ed);
+  return Math.max(0, Math.round((e - s) / (1000 * 60 * 60 * 24)));
+}
+
+function markLeadsConvertedByMobile(mobileNormalized: string, memberId: number): void {
+  if (!mobileNormalized || !memberId) return;
+  try {
+    db.prepare(`
+      UPDATE consultation_leads
+      SET stage = 'joined',
+          status = 'joined',
+          converted_member_id = COALESCE(converted_member_id, ?),
+          updated_at = datetime('now')
+      WHERE mobile = ?
+        AND stage != 'joined'
+    `).run(memberId, mobileNormalized);
+  } catch {
+    // Non-blocking lead conversion sync
+  }
+}
+
+interface CampaignFilterInput {
+  branch_id?: number | string | null;
+  status?: string | null;
+  inactive_days_min?: number | string | null;
+  expired_days_max?: number | string | null;
+  test_mobile?: string | null;
+}
+
+function queryCampaignRecipients(filters: CampaignFilterInput): Array<{ id: number | null; first_name: string; last_name: string; mobile: string; mobile_normalized: string }> {
+  const testMobileRaw = String(filters?.test_mobile || '').trim();
+  if (testMobileRaw) {
+    if (!isValidIranianMobile(testMobileRaw)) return [];
+    const norm = normalizePhone(testMobileRaw);
+    const existing = db.prepare('SELECT id, first_name, last_name, mobile, mobile_normalized FROM members WHERE mobile_normalized = ? LIMIT 1').get(norm) as any;
+    if (existing) return [existing];
+    return [{ id: null, first_name: 'ورزشکار', last_name: '', mobile: formatLocalMobileSimple(norm), mobile_normalized: norm }];
+  }
+
+  const branchId = Number(filters?.branch_id || 0) || null;
+  const status = String(filters?.status || 'all').trim();
+  const inactiveDaysMin = Number(filters?.inactive_days_min || 0) || 0;
+  const expiredDaysMax = Number(filters?.expired_days_max || 0) || 0;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const clauses: string[] = ["m.mobile_normalized IS NOT NULL", "m.mobile_normalized != ''"];
+  const params: any[] = [];
+
+  if (branchId) {
+    clauses.push('(m.home_branch_id = ? OR EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.is_current = 1 AND ms.branch_id = ?))');
+    params.push(branchId, branchId);
+  }
+
+  if (status === 'active') {
+    clauses.push("EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.is_current = 1 AND ms.status = 'active' AND ms.expires_at >= ?)");
+    params.push(todayIso);
+  } else if (status === 'expired') {
+    if (expiredDaysMax > 0) {
+      const fromIso = addDaysIso(todayIso, -expiredDaysMax);
+      clauses.push("EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.is_current = 1 AND ms.expires_at < ? AND ms.expires_at >= ?)");
+      params.push(todayIso, fromIso);
+    } else {
+      clauses.push("EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.is_current = 1 AND ms.expires_at < ?)");
+      params.push(todayIso);
+    }
+  } else if (status === 'never_activated') {
+    clauses.push('NOT EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id)');
+  }
+
+  if (inactiveDaysMin > 0) {
+    const cutoffIso = addDaysIso(todayIso, -inactiveDaysMin);
+    clauses.push("NOT EXISTS (SELECT 1 FROM attendance a WHERE a.member_id = m.id AND a.check_date >= ?)");
+    params.push(cutoffIso);
+  }
+
+  const sql = `
+    SELECT m.id, m.first_name, m.last_name, m.mobile, m.mobile_normalized
+    FROM members m
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY m.id DESC
+    LIMIT 600
+  `;
+  return db.prepare(sql).all(...params) as any[];
+}
+
+function formatLocalMobileSimple(norm: string): string {
+  return norm.startsWith('+98') && norm.length === 13 ? `0${norm.slice(3)}` : norm;
+}
+
+export async function runDailyReminders(): Promise<{
+  renewalSent: number;
+  birthdaySent: number;
+  inactiveSent: number;
+  winbackSent: number;
+}> {
   let renewalSent = 0;
   let birthdaySent = 0;
+  let inactiveSent = 0;
+  let winbackSent = 0;
   const now = new Date();
   const todayIso = now.toISOString().slice(0, 10);
   const in3DaysIso = addDaysIso(todayIso, 3);
 
   const expiringRows = db.prepare(`
-    SELECT ms.id as membership_id, ms.expires_at, m.first_name, m.last_name, m.mobile_normalized
+    SELECT ms.id as membership_id, ms.member_id, ms.expires_at, m.first_name, m.last_name, m.mobile_normalized
     FROM memberships ms
     JOIN members m ON m.id = ms.member_id
     WHERE ms.is_current = 1
@@ -481,7 +624,7 @@ export async function runDailyReminders(): Promise<{ renewalSent: number; birthd
       const res = await sendRenewalReminderSms(row.mobile_normalized, {
         name,
         days: toPersianDigits(days),
-      });
+      }, row.member_id);
       if (res.sent || res.skipped) {
         db.prepare(`UPDATE memberships SET renewal_reminded_at = datetime('now') WHERE id = ?`).run(row.membership_id);
         if (res.sent) renewalSent++;
@@ -507,7 +650,7 @@ export async function runDailyReminders(): Promise<{ renewalSent: number; birthd
     for (const row of bdayRows) {
       const name = `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim() || 'ورزشکار';
       try {
-        const res = await sendBirthdaySms(row.mobile_normalized, name);
+        const res = await sendBirthdaySms(row.mobile_normalized, name, row.id);
         if (res.sent || res.skipped) {
           db.prepare('UPDATE members SET last_birthday_sms_year = ? WHERE id = ?').run(jYear, row.id);
           if (res.sent) birthdaySent++;
@@ -518,7 +661,53 @@ export async function runDailyReminders(): Promise<{ renewalSent: number; birthd
     }
   }
 
-  return { renewalSent, birthdaySent };
+  const thirtyDaysAgoIso = addDaysIso(todayIso, -30);
+
+  if ((process.env.PANELPAYAMAK_INACTIVE_PATTERN_CODE || '').trim()) {
+    const inactiveCutoffIso = addDaysIso(todayIso, -21);
+    const inactiveRows = db.prepare(`
+      SELECT m.id, m.first_name, m.last_name, m.mobile_normalized
+      FROM members m
+      JOIN memberships ms ON ms.member_id = m.id AND ms.is_current = 1
+      WHERE ms.status = 'active'
+        AND ms.expires_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.member_id = m.id AND a.check_date > ?)
+        AND NOT EXISTS (SELECT 1 FROM sms_logs s WHERE s.member_id = m.id AND s.kind = 'inactive_reminder' AND substr(s.created_at, 1, 10) >= ?)
+      LIMIT 100
+    `).all(todayIso, inactiveCutoffIso, thirtyDaysAgoIso) as any[];
+    for (const row of inactiveRows) {
+      const name = `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim() || 'ورزشکار';
+      try {
+        const res = await sendInactiveMissYouSms(row.mobile_normalized, name, row.id);
+        if (res.sent) inactiveSent++;
+      } catch {
+        // Continue
+      }
+    }
+  }
+
+  if ((process.env.PANELPAYAMAK_WINBACK_PATTERN_CODE || '').trim()) {
+    const tenDaysAgoIso = addDaysIso(todayIso, -10);
+    const winbackRows = db.prepare(`
+      SELECT m.id, m.first_name, m.last_name, m.mobile_normalized
+      FROM members m
+      JOIN memberships ms ON ms.member_id = m.id AND ms.is_current = 1
+      WHERE ms.expires_at = ?
+        AND NOT EXISTS (SELECT 1 FROM sms_logs s WHERE s.member_id = m.id AND s.kind = 'winback_reminder' AND substr(s.created_at, 1, 10) >= ?)
+      LIMIT 100
+    `).all(tenDaysAgoIso, thirtyDaysAgoIso) as any[];
+    for (const row of winbackRows) {
+      const name = `${String(row.first_name || '').trim()} ${String(row.last_name || '').trim()}`.trim() || 'ورزشکار';
+      try {
+        const res = await sendWinbackSms(row.mobile_normalized, name, row.id);
+        if (res.sent) winbackSent++;
+      } catch {
+        // Continue
+      }
+    }
+  }
+
+  return { renewalSent, birthdaySent, inactiveSent, winbackSent };
 }
 
 export interface ApiResponse {
@@ -855,6 +1044,8 @@ export async function handleApiRequest(
       db.prepare('UPDATE members SET is_verified = 1 WHERE id = ?').run(memberRow.id);
       memberRow.is_verified = 1;
     }
+
+    markLeadsConvertedByMobile(memberRow.mobile_normalized, memberRow.id);
 
     const formattedBefore = formatMember(memberRow);
     const welcomeSent =
@@ -1230,16 +1421,33 @@ export async function handleApiRequest(
     ).trim();
     const qLatin = toLatinDigits(q);
     const qNorm = qLatin.startsWith('09') ? `+98${qLatin.slice(1)}` : qLatin;
-    const rows = db.prepare(`
-      SELECT * FROM members
-      WHERE first_name LIKE ?
-         OR last_name LIKE ?
-         OR (first_name || ' ' || last_name) LIKE ?
-         OR mobile LIKE ?
-         OR mobile_normalized LIKE ?
-         OR external_id LIKE ?
-      LIMIT 20
-    `).all(`%${q}%`, `%${q}%`, `%${q}%`, `%${qLatin}%`, `%${qNorm}%`, `%${qLatin}%`) as any[];
+    const likeQ = `%${q}%`;
+    const likeLatin = `%${qLatin}%`;
+    const likeNorm = `%${qNorm}%`;
+    const rows = (
+      scopedBranchId
+        ? db.prepare(`
+            SELECT m.* FROM members m
+            WHERE (m.first_name LIKE ?
+               OR m.last_name LIKE ?
+               OR (m.first_name || ' ' || m.last_name) LIKE ?
+               OR m.mobile LIKE ?
+               OR m.mobile_normalized LIKE ?
+               OR m.external_id LIKE ?)
+              AND (m.home_branch_id = ? OR EXISTS (SELECT 1 FROM memberships ms WHERE ms.member_id = m.id AND ms.is_current = 1 AND ms.branch_id = ?))
+            LIMIT 20
+          `).all(likeQ, likeQ, likeQ, likeLatin, likeNorm, likeLatin, scopedBranchId, scopedBranchId)
+        : db.prepare(`
+            SELECT * FROM members
+            WHERE first_name LIKE ?
+               OR last_name LIKE ?
+               OR (first_name || ' ' || last_name) LIKE ?
+               OR mobile LIKE ?
+               OR mobile_normalized LIKE ?
+               OR external_id LIKE ?
+            LIMIT 20
+          `).all(likeQ, likeQ, likeQ, likeLatin, likeNorm, likeLatin)
+    ) as any[];
 
     if (q) {
       logAudit({
@@ -1647,9 +1855,561 @@ export async function handleApiRequest(
     };
   }
 
+  const LEAD_STAGES = new Set(['new', 'contacted', 'visited', 'joined', 'lost']);
+  const LEAD_SOURCES = new Set(['phone', 'instagram', 'walk_in', 'website', 'referral']);
+
   if (endpoint === '/staff/leads' && method === 'GET') {
-    const leads = db.prepare('SELECT * FROM consultation_leads ORDER BY id DESC LIMIT 100').all();
-    return { status: 200, body: { success: true, leads } };
+    const stageFilter = String(searchParams.get('stage') || '').trim();
+    const branchParam = String(searchParams.get('branch') || '').trim();
+    const sourceFilter = String(searchParams.get('source') || '').trim();
+    const scopedBranchRow = scopedBranchId
+      ? (db.prepare('SELECT slug FROM branches WHERE id = ?').get(scopedBranchId) as { slug: string } | undefined)
+      : undefined;
+    const effectiveBranchSlug = scopedBranchRow?.slug || (branchParam && branchParam !== 'all' ? branchParam : '');
+
+    const clauses: string[] = [];
+    const params: any[] = [];
+    if (stageFilter && stageFilter !== 'all' && LEAD_STAGES.has(stageFilter)) {
+      clauses.push('l.stage = ?');
+      params.push(stageFilter);
+    }
+    if (effectiveBranchSlug) {
+      clauses.push('l.branch_slug = ?');
+      params.push(effectiveBranchSlug);
+    }
+    if (sourceFilter && sourceFilter !== 'all' && LEAD_SOURCES.has(sourceFilter)) {
+      clauses.push('l.source = ?');
+      params.push(sourceFilter);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rawLeads = db.prepare(`
+      SELECT l.*, b.name as branch_name
+      FROM consultation_leads l
+      LEFT JOIN branches b ON b.slug = l.branch_slug
+      ${whereSql}
+      ORDER BY l.id DESC
+      LIMIT 200
+    `).all(...params) as any[];
+
+    const leads = rawLeads.map((l) => ({
+      ...l,
+      stage: l.stage || l.status || 'new',
+      source: l.source || 'website',
+      branch_name: l.branch_name || l.branch_slug,
+      created_at_jalali: toPersianDigits(toJalali(String(l.created_at || '').slice(0, 10))),
+      next_follow_up_jalali: l.next_follow_up_at ? toPersianDigits(toJalali(l.next_follow_up_at)) : null,
+    }));
+
+    const statsScopeSql = effectiveBranchSlug ? 'WHERE branch_slug = ?' : '';
+    const statsParams = effectiveBranchSlug ? [effectiveBranchSlug] : [];
+    const allForStats = db.prepare(`SELECT stage, branch_slug, assigned_staff_name FROM consultation_leads ${statsScopeSql}`).all(...statsParams) as any[];
+    const byStage: Record<string, number> = { new: 0, contacted: 0, visited: 0, joined: 0, lost: 0 };
+    const byBranchMap = new Map<string, { branch_slug: string; total: number; joined: number }>();
+    const byStaffMap = new Map<string, { staff_name: string; total: number; joined: number }>();
+    for (const r of allForStats) {
+      const st = LEAD_STAGES.has(r.stage) ? r.stage : 'new';
+      byStage[st] = (byStage[st] || 0) + 1;
+      const bKey = String(r.branch_slug || 'unknown');
+      const bItem = byBranchMap.get(bKey) || { branch_slug: bKey, total: 0, joined: 0 };
+      bItem.total++;
+      if (st === 'joined') bItem.joined++;
+      byBranchMap.set(bKey, bItem);
+
+      const sKey = String(r.assigned_staff_name || 'ثبت از سایت');
+      const sItem = byStaffMap.get(sKey) || { staff_name: sKey, total: 0, joined: 0 };
+      sItem.total++;
+      if (st === 'joined') sItem.joined++;
+      byStaffMap.set(sKey, sItem);
+    }
+    const branchNameLookup = new Map<string, string>(
+      (db.prepare('SELECT slug, name FROM branches').all() as Array<{ slug: string; name: string }>).map((b) => [b.slug, b.name])
+    );
+    const total = allForStats.length;
+    const joined = byStage.joined || 0;
+    return {
+      status: 200,
+      body: {
+        success: true,
+        leads,
+        stats: {
+          total,
+          joined,
+          conversion_rate: total > 0 ? Math.round((joined / total) * 100) : 0,
+          by_stage: byStage,
+          by_branch: Array.from(byBranchMap.values()).map((x) => ({
+            ...x,
+            branch_name: branchNameLookup.get(x.branch_slug) || x.branch_slug,
+            conversion_rate: x.total > 0 ? Math.round((x.joined / x.total) * 100) : 0,
+          })),
+          by_staff: Array.from(byStaffMap.values()).map((x) => ({
+            ...x,
+            conversion_rate: x.total > 0 ? Math.round((x.joined / x.total) * 100) : 0,
+          })),
+        },
+      },
+    };
+  }
+
+  if (endpoint === '/staff/leads' && method === 'POST') {
+    const fullName = String(body?.full_name || '').trim();
+    const rawMobile = String(body?.mobile || '').trim();
+    const rawBranchSlug = String(body?.branch_slug || '').trim();
+    const source = LEAD_SOURCES.has(String(body?.source || '')) ? String(body.source) : 'phone';
+    const goal = String(body?.goal || 'تناسب اندام و بدنسازی').trim().slice(0, 120);
+    const notes = String(body?.notes || '').trim().slice(0, 500) || null;
+    const nextFollowUpAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.next_follow_up_at || ''))
+      ? String(body.next_follow_up_at)
+      : null;
+
+    if (fullName.length < 2 || !isValidIranianMobile(rawMobile)) {
+      return { status: 400, body: { success: false, message: 'لطفاً نام و شماره موبایل معتبر وارد کنید.' } };
+    }
+
+    const scopedBranchRow = scopedBranchId
+      ? (db.prepare('SELECT slug, id FROM branches WHERE id = ?').get(scopedBranchId) as { slug: string; id: number } | undefined)
+      : undefined;
+    const branchSlug = scopedBranchRow?.slug || rawBranchSlug || 'premium';
+    const branchRow = db.prepare('SELECT id, slug, name FROM branches WHERE slug = ?').get(branchSlug) as { id: number; slug: string; name: string } | undefined;
+    if (!branchRow) {
+      return { status: 400, body: { success: false, message: 'شعبه انتخاب‌شده معتبر نیست.' } };
+    }
+
+    const mobileNorm = normalizePhone(rawMobile);
+    const existingMember = db.prepare('SELECT id FROM members WHERE mobile_normalized = ? LIMIT 1').get(mobileNorm) as { id: number } | undefined;
+    const info = db.prepare(`
+      INSERT INTO consultation_leads (
+        full_name, mobile, branch_slug, goal, notes, status, source, stage,
+        next_follow_up_at, assigned_staff_id, assigned_staff_name, converted_member_id, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, 'new', ?, 'new', ?, ?, ?, ?, datetime('now'))
+    `).run(
+      fullName,
+      mobileNorm,
+      branchRow.slug,
+      goal,
+      notes,
+      source,
+      nextFollowUpAt,
+      session?.id ?? 0,
+      session?.staffName || 'پرسنل پذیرش',
+      existingMember?.id ?? null
+    );
+    const newId = Number(info.lastInsertRowid);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'lead_create',
+      entityType: 'consultation_lead',
+      entityId: newId,
+      branchId: branchRow.id,
+      details: `${fullName} · ${source} · ${branchRow.slug}`,
+    });
+    const created = db.prepare('SELECT l.*, b.name as branch_name FROM consultation_leads l LEFT JOIN branches b ON b.slug = l.branch_slug WHERE l.id = ?').get(newId) as any;
+    return {
+      status: 201,
+      body: {
+        success: true,
+        lead: {
+          ...created,
+          created_at_jalali: toPersianDigits(toJalali(String(created.created_at || '').slice(0, 10))),
+          next_follow_up_jalali: created.next_follow_up_at ? toPersianDigits(toJalali(created.next_follow_up_at)) : null,
+        },
+        message: 'سرنخ فروش جدید ثبت شد.',
+      },
+    };
+  }
+
+  const leadStageMatch = endpoint.match(/^\/staff\/leads\/(\d+)\/stage$/);
+  if (leadStageMatch && method === 'POST') {
+    const leadId = Number(leadStageMatch[1]);
+    const stage = String(body?.stage || '').trim();
+    if (!LEAD_STAGES.has(stage)) {
+      return { status: 400, body: { success: false, message: 'مرحله انتخاب‌شده معتبر نیست.' } };
+    }
+    const existing = db.prepare('SELECT * FROM consultation_leads WHERE id = ?').get(leadId) as any;
+    if (!existing) {
+      return { status: 404, body: { success: false, message: 'سرنخ مورد نظر یافت نشد.' } };
+    }
+    if (scopedBranchId) {
+      const bRow = db.prepare('SELECT id FROM branches WHERE slug = ?').get(existing.branch_slug) as { id: number } | undefined;
+      if (!bRow || bRow.id !== scopedBranchId) {
+        return { status: 403, body: { success: false, message: 'شما مجاز به ویرایش سرنخ شعبه دیگر نیستید.' } };
+      }
+    }
+    const nextFollowUpAt =
+      body?.next_follow_up_at !== undefined
+        ? (/^\d{4}-\d{2}-\d{2}$/.test(String(body.next_follow_up_at || '')) ? String(body.next_follow_up_at) : null)
+        : existing.next_follow_up_at;
+    const lostReason = stage === 'lost' ? String(body?.lost_reason || existing.lost_reason || '').trim().slice(0, 200) || null : null;
+    const notes = body?.notes !== undefined ? String(body.notes || '').trim().slice(0, 500) || null : existing.notes;
+
+    db.prepare(`
+      UPDATE consultation_leads
+      SET stage = ?, status = ?, next_follow_up_at = ?, lost_reason = ?, notes = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(stage, stage, nextFollowUpAt, lostReason, notes, leadId);
+
+    const bRow = db.prepare('SELECT id FROM branches WHERE slug = ?').get(existing.branch_slug) as { id: number } | undefined;
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'lead_stage_update',
+      entityType: 'consultation_lead',
+      entityId: leadId,
+      branchId: bRow?.id ?? null,
+      details: `${existing.stage || 'new'} → ${stage}${lostReason ? ` (${lostReason})` : ''}`,
+    });
+
+    const updated = db.prepare('SELECT l.*, b.name as branch_name FROM consultation_leads l LEFT JOIN branches b ON b.slug = l.branch_slug WHERE l.id = ?').get(leadId) as any;
+    return {
+      status: 200,
+      body: {
+        success: true,
+        lead: {
+          ...updated,
+          created_at_jalali: toPersianDigits(toJalali(String(updated.created_at || '').slice(0, 10))),
+          next_follow_up_jalali: updated.next_follow_up_at ? toPersianDigits(toJalali(updated.next_follow_up_at)) : null,
+        },
+        message: 'وضعیت سرنخ به‌روزرسانی شد.',
+      },
+    };
+  }
+
+  // ── 7b. CRM Phase 3: Targeted SMS Campaigns & SMS Logs (Super Admin only) ──
+  if (endpoint === '/staff/sms-logs' && method === 'GET') {
+    const limit = Math.min(200, Math.max(1, Number(searchParams.get('limit') || 50)));
+    const rows = db.prepare(`
+      SELECT s.*, m.first_name, m.last_name
+      FROM sms_logs s
+      LEFT JOIN members m ON m.id = s.member_id
+      ORDER BY s.id DESC
+      LIMIT ?
+    `).all(limit) as any[];
+    return {
+      status: 200,
+      body: {
+        success: true,
+        data: rows.map((r) => ({
+          id: r.id,
+          member_id: r.member_id,
+          member_name: `${r.first_name || ''} ${r.last_name || ''}`.trim() || null,
+          mobile: r.mobile,
+          pattern_code: r.pattern_code,
+          kind: r.kind,
+          sent: Boolean(r.sent),
+          error: r.error || null,
+          campaign_id: r.campaign_id || null,
+          created_at: r.created_at,
+          created_at_jalali: toPersianDigits(toJalali(String(r.created_at || '').slice(0, 10))),
+        })),
+      },
+    };
+  }
+
+  if (endpoint === '/staff/campaigns/preview' && method === 'POST') {
+    const recipients = queryCampaignRecipients(body || {});
+    return {
+      status: 200,
+      body: {
+        success: true,
+        total_count: recipients.length,
+        cap: 500,
+        over_cap: recipients.length > 500,
+        sample: recipients.slice(0, 20).map((m) => ({
+          id: m.id,
+          name: `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'ورزشکار',
+          mobile: m.mobile,
+        })),
+      },
+    };
+  }
+
+  if (endpoint === '/staff/campaigns/send' && method === 'POST') {
+    const patternCode = toLatinDigits(String(body?.pattern_code || '')).trim();
+    if (!/^\d{1,10}$/.test(patternCode)) {
+      return { status: 400, body: { success: false, message: 'لطفاً کد پترن پیامک معتبر و تأییدشده وارد کنید.' } };
+    }
+    if (body?.confirm !== true) {
+      return { status: 400, body: { success: false, message: 'تأیید نهایی قبل از ارسال کمپین الزامی است.' } };
+    }
+    const recipients = queryCampaignRecipients(body || {});
+    if (recipients.length === 0) {
+      return { status: 400, body: { success: false, message: 'هیچ مخاطبی با این فیلتر یافت نشد.' } };
+    }
+    if (recipients.length > 500) {
+      return { status: 400, body: { success: false, message: 'حداکثر سقف مجاز هر کمپین ۵۰۰ مخاطب است. فیلتر را محدودتر کنید.' } };
+    }
+    const campaignId = `cmp-${Date.now()}`;
+    const hasApiKey = Boolean(getPanelPayamakConfig().apiKey);
+    let sent = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (let i = 0; i < recipients.length; i++) {
+      const m = recipients[i];
+      const name = `${m.first_name || ''} ${m.last_name || ''}`.trim() || 'ورزشکار';
+      const res = await sendPatternSms(m.mobile_normalized, patternCode, { name }, {
+        kind: 'campaign',
+        memberId: m.id,
+        campaignId,
+      });
+      if (res.sent) sent++;
+      else if (res.skipped) skipped++;
+      else failed++;
+      if (hasApiKey && i < recipients.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+    }
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'مدیر کل',
+      category: 'admin',
+      action: 'campaign_send',
+      entityType: 'sms_campaign',
+      details: `کمپین ${campaignId} · پترن ${patternCode} · کل: ${recipients.length} (ارسال: ${sent}، رد: ${skipped}، خطا: ${failed})`,
+    });
+    return {
+      status: 200,
+      body: {
+        success: true,
+        campaign_id: campaignId,
+        total: recipients.length,
+        sent,
+        failed,
+        skipped,
+        message: hasApiKey
+          ? `کمپین اجرا شد: ${toPersianDigits(sent)} ارسال موفق، ${toPersianDigits(failed)} خطا.`
+          : `ارسال پیامک شبیه‌سازی و در لاگ ثبت شد (کلید API تنظیم نشده است).`,
+      },
+    };
+  }
+
+  // ── 7c. CRM Phase 4: Payments Ledger & Membership Freeze/Unfreeze ──
+  const PAYMENT_METHODS = new Set(['cash', 'pos', 'card_to_card']);
+
+  if (endpoint === '/staff/payments' && method === 'POST') {
+    const memberId = Number(body?.member_id || 0);
+    const amountToman = Math.round(Number(toLatinDigits(String(body?.amount_toman ?? '')).replace(/[^\d.-]/g, '')));
+    const methodName = String(body?.method || 'pos').trim();
+    const membershipId = Number(body?.membership_id || 0) || null;
+    const note = String(body?.note || '').trim().slice(0, 300) || null;
+
+    if (!memberId) {
+      return { status: 400, body: { success: false, message: 'شناسه عضو نامعتبر است.' } };
+    }
+    const memberRow = db.prepare('SELECT id, first_name, last_name, home_branch_id FROM members WHERE id = ?').get(memberId) as any;
+    if (!memberRow) {
+      return { status: 404, body: { success: false, message: 'عضو مورد نظر یافت نشد.' } };
+    }
+    if (!Number.isFinite(amountToman) || amountToman <= 0) {
+      return { status: 400, body: { success: false, message: 'مبلغ پرداخت باید عددی مثبت به تومان باشد.' } };
+    }
+    if (!PAYMENT_METHODS.has(methodName)) {
+      return { status: 400, body: { success: false, message: 'روش پرداخت معتبر نیست.' } };
+    }
+
+    const reqBranchId = Number(body?.branch_id || 0) || memberRow.home_branch_id || 1;
+    if (scopedBranchId && reqBranchId !== scopedBranchId) {
+      return { status: 403, body: { success: false, message: 'شما مجاز به ثبت پرداخت برای شعبه دیگر نیستید.' } };
+    }
+    const branchId = scopedBranchId ?? reqBranchId;
+    const branchRow = db.prepare('SELECT id, name FROM branches WHERE id = ?').get(branchId) as { id: number; name: string } | undefined;
+    if (!branchRow) {
+      return { status: 400, body: { success: false, message: 'شعبه انتخاب‌شده معتبر نیست.' } };
+    }
+
+    const info = db.prepare(`
+      INSERT INTO payments (member_id, branch_id, membership_id, amount_toman, method, staff_id, staff_name, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(memberId, branchId, membershipId, amountToman, methodName, session?.id ?? 0, session?.staffName || 'پرسنل پذیرش', note);
+    const payId = Number(info.lastInsertRowid);
+    logAudit({
+      userId: session?.id ?? 0,
+      actorName: session?.staffName || 'پرسنل پذیرش',
+      category: 'input',
+      action: 'payment_create',
+      entityType: 'payment',
+      entityId: payId,
+      branchId,
+      details: `عضو #${memberId} · ${amountToman.toLocaleString('en-US')} تومان (${methodName})`,
+    });
+    const created = db.prepare(`
+      SELECT p.*, b.name as branch_name, m.first_name, m.last_name
+      FROM payments p
+      LEFT JOIN branches b ON b.id = p.branch_id
+      LEFT JOIN members m ON m.id = p.member_id
+      WHERE p.id = ?
+    `).get(payId) as any;
+    return {
+      status: 201,
+      body: {
+        success: true,
+        payment: {
+          ...created,
+          member_name: `${created.first_name || ''} ${created.last_name || ''}`.trim() || `عضو #${created.member_id}`,
+          created_at_jalali: toPersianDigits(toJalali(String(created.created_at || '').slice(0, 10))),
+        },
+        message: 'پرداخت با موفقیت در صندوق ثبت شد.',
+      },
+    };
+  }
+
+  if (endpoint === '/staff/payments' && method === 'GET') {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const fromIso = /^\d{4}-\d{2}-\d{2}$/.test(String(searchParams.get('from') || ''))
+      ? String(searchParams.get('from'))
+      : addDaysIso(todayIso, -30);
+    const toIso = /^\d{4}-\d{2}-\d{2}$/.test(String(searchParams.get('to') || ''))
+      ? String(searchParams.get('to'))
+      : todayIso;
+    const reqBranchId = Number(searchParams.get('branch_id') || 0) || null;
+    if (scopedBranchId && reqBranchId && reqBranchId !== scopedBranchId) {
+      return { status: 403, body: { success: false, message: 'شما مجاز به مشاهده گزارش پرداخت شعبه دیگر نیستید.' } };
+    }
+    const effectiveBranchId = scopedBranchId ?? reqBranchId;
+
+    const clauses = ['substr(p.created_at, 1, 10) >= ?', 'substr(p.created_at, 1, 10) <= ?'];
+    const params: any[] = [fromIso, toIso];
+    if (effectiveBranchId) {
+      clauses.push('p.branch_id = ?');
+      params.push(effectiveBranchId);
+    }
+
+    const rawRows = db.prepare(`
+      SELECT p.*, b.name as branch_name, m.first_name, m.last_name
+      FROM payments p
+      LEFT JOIN branches b ON b.id = p.branch_id
+      LEFT JOIN members m ON m.id = p.member_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY p.id DESC
+      LIMIT 200
+    `).all(...params) as any[];
+
+    const byMethod: Record<string, number> = { cash: 0, pos: 0, card_to_card: 0 };
+    let totalRangeToman = 0;
+    for (const r of rawRows) {
+      const amt = Number(r.amount_toman) || 0;
+      totalRangeToman += amt;
+      if (byMethod[r.method] !== undefined) byMethod[r.method] += amt;
+    }
+
+    const shiftRow = db.prepare(`
+      SELECT COALESCE(SUM(amount_toman), 0) as total
+      FROM payments
+      WHERE substr(created_at, 1, 10) = ? AND staff_id = ?
+      ${effectiveBranchId ? 'AND branch_id = ?' : ''}
+    `).get(...(effectiveBranchId ? [todayIso, session?.id ?? 0, effectiveBranchId] : [todayIso, session?.id ?? 0])) as { total: number };
+
+    const todayRow = db.prepare(`
+      SELECT COALESCE(SUM(amount_toman), 0) as total
+      FROM payments
+      WHERE substr(created_at, 1, 10) = ?
+      ${effectiveBranchId ? 'AND branch_id = ?' : ''}
+    `).get(...(effectiveBranchId ? [todayIso, effectiveBranchId] : [todayIso])) as { total: number };
+
+    const monthlyByBranch =
+      effectiveStaffRole === 'super_admin' || effectiveStaffRole === 'branch_manager' || effectiveStaffRole === 'branch_reporter'
+        ? (db.prepare(`
+            SELECT p.branch_id, b.name as branch_name, COUNT(*) as count, COALESCE(SUM(p.amount_toman), 0) as total_toman
+            FROM payments p
+            LEFT JOIN branches b ON b.id = p.branch_id
+            WHERE substr(p.created_at, 1, 10) >= ? AND substr(p.created_at, 1, 10) <= ?
+            ${effectiveBranchId ? 'AND p.branch_id = ?' : ''}
+            GROUP BY p.branch_id, b.name
+            ORDER BY total_toman DESC
+          `).all(...(effectiveBranchId ? [fromIso, toIso, effectiveBranchId] : [fromIso, toIso])) as any[])
+        : [];
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        payments: rawRows.map((r) => ({
+          ...r,
+          member_name: `${r.first_name || ''} ${r.last_name || ''}`.trim() || `عضو #${r.member_id}`,
+          branch_name: r.branch_name || `شعبه #${r.branch_id}`,
+          created_at_jalali: toPersianDigits(toJalali(String(r.created_at || '').slice(0, 10))),
+        })),
+        today_shift_total_toman: shiftRow.total,
+        today_total_toman: todayRow.total,
+        total_range_toman: totalRangeToman,
+        by_method: byMethod,
+        monthly_by_branch: monthlyByBranch,
+      },
+    };
+  }
+
+  const freezeMatch = endpoint.match(/^\/staff\/memberships\/(\d+)\/(freeze|unfreeze)$/);
+  if (freezeMatch && method === 'POST') {
+    const msId = Number(freezeMatch[1]);
+    const op = freezeMatch[2];
+    const ms = db.prepare('SELECT * FROM memberships WHERE id = ?').get(msId) as any;
+    if (!ms) {
+      return { status: 404, body: { success: false, message: 'اشتراک مورد نظر یافت نشد.' } };
+    }
+    if (scopedBranchId && ms.branch_id !== scopedBranchId) {
+      return { status: 403, body: { success: false, message: 'شما مجاز به تغییر اشتراک شعبه دیگر نیستید.' } };
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    if (op === 'freeze') {
+      const reason = String(body?.reason || '').trim().slice(0, 250);
+      if (reason.length < 2) {
+        return { status: 400, body: { success: false, message: 'ذکر دلیل فریز اشتراک الزامی است.' } };
+      }
+      if (ms.status !== 'active') {
+        return { status: 409, body: { success: false, message: 'فقط اشتراک فعال قابل فریز شدن است.' } };
+      }
+      db.prepare(`
+        UPDATE memberships
+        SET status = 'frozen', freeze_starts_at = ?, freeze_ends_at = NULL, freeze_reason = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(todayIso, reason, msId);
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'input',
+        action: 'membership_freeze',
+        entityType: 'membership',
+        entityId: msId,
+        branchId: ms.branch_id,
+        details: `عضو #${ms.member_id} · دلیل: ${reason}`,
+      });
+      const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(msId) as any;
+      return { status: 200, body: { success: true, membership: formatMembership(updated), message: 'اشتراک با موفقیت فریز شد.' } };
+    } else {
+      if (ms.status !== 'frozen') {
+        return { status: 409, body: { success: false, message: 'این اشتراک در وضعیت فریز نیست.' } };
+      }
+      const frozenDays = ms.freeze_starts_at ? daysBetweenIso(String(ms.freeze_starts_at), todayIso) : 0;
+      const newExpiresAt = addDaysIso(String(ms.expires_at).slice(0, 10), frozenDays);
+      db.prepare(`
+        UPDATE memberships
+        SET status = 'active', freeze_ends_at = ?, expires_at = ?, updated_at = datetime('now')
+        WHERE id = ?
+      `).run(todayIso, newExpiresAt, msId);
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'input',
+        action: 'membership_unfreeze',
+        entityType: 'membership',
+        entityId: msId,
+        branchId: ms.branch_id,
+        details: `عضو #${ms.member_id} · تمدید خودکار ${frozenDays} روز تا ${newExpiresAt}`,
+      });
+      const updated = db.prepare('SELECT * FROM memberships WHERE id = ?').get(msId) as any;
+      return {
+        status: 200,
+        body: {
+          success: true,
+          membership: formatMembership(updated),
+          extended_days: frozenDays,
+          message: `فریز برداشته شد و ${toPersianDigits(frozenDays)} روز به اعتبار اشتراک اضافه گردید.`,
+        },
+      };
+    }
   }
 
   // ── 8. Careers & Recruitment Applications ──
@@ -2080,6 +2840,11 @@ export async function handleApiRequest(
       WHERE r.id = ?
     `).get(Number(info.lastInsertRowid)) as any;
 
+    const regMember = db.prepare('SELECT mobile_normalized FROM members WHERE id = ?').get(currentMemberId) as { mobile_normalized: string } | undefined;
+    if (regMember?.mobile_normalized) {
+      markLeadsConvertedByMobile(regMember.mobile_normalized, currentMemberId);
+    }
+
     logAudit({
       userId: currentMemberId,
       actorName: `عضو #${currentMemberId}`,
@@ -2286,6 +3051,22 @@ export async function handleApiRequest(
         UPDATE members SET home_branch_id = COALESCE(home_branch_id, ?), updated_at = datetime('now') WHERE id = ?
       `).run(reg.branch_id, reg.member_id);
 
+      if (Number(reg.amount_toman) > 0) {
+        db.prepare(`
+          INSERT INTO payments (member_id, branch_id, membership_id, registration_id, amount_toman, method, staff_id, staff_name, note)
+          VALUES (?, ?, ?, ?, ?, 'card_to_card', ?, ?, ?)
+        `).run(
+          reg.member_id,
+          reg.branch_id,
+          Number(memInfo.lastInsertRowid),
+          reg.id,
+          Math.round(Number(reg.amount_toman)),
+          session?.id ?? 0,
+          session?.staffName || 'پرسنل پذیرش',
+          `تأیید خودکار ثبت‌نام آنلاین #${reg.id}`
+        );
+      }
+
       newMembershipRow = db.prepare('SELECT * FROM memberships WHERE id = ?').get(Number(memInfo.lastInsertRowid));
       db.exec('COMMIT');
     } catch (err) {
@@ -2294,6 +3075,9 @@ export async function handleApiRequest(
     }
 
     const memberRow = db.prepare('SELECT * FROM members WHERE id = ?').get(reg.member_id) as any;
+    if (memberRow?.mobile_normalized) {
+      markLeadsConvertedByMobile(memberRow.mobile_normalized, reg.member_id);
+    }
     const formattedMem = formatMembership(newMembershipRow);
     let smsSent = false;
     if (memberRow && formattedMem) {
@@ -2303,7 +3087,7 @@ export async function handleApiRequest(
           name: memberName,
           branch: reg.branch_name || 'پروشات',
           date: formattedMem.expires_at_jalali,
-        });
+        }, memberRow.id);
         smsSent = smsRes.sent;
       } catch {
         // Non-blocking SMS dispatch
@@ -2545,6 +3329,31 @@ export async function handleApiRequest(
       next_follow_up_jalali: f.next_follow_up_at ? toPersianDigits(toJalali(f.next_follow_up_at)) : null,
     }));
 
+    const payments = (db.prepare(`
+      SELECT p.*, b.name as branch_name
+      FROM payments p
+      LEFT JOIN branches b ON b.id = p.branch_id
+      WHERE p.member_id = ?
+      ORDER BY p.id DESC
+      LIMIT 15
+    `).all(memberId) as any[]).map((p) => ({
+      ...p,
+      branch_name: p.branch_name || `شعبه #${p.branch_id}`,
+      created_at_jalali: toPersianDigits(toJalali(String(p.created_at || '').slice(0, 10))),
+    }));
+
+    const smsLogs = (db.prepare(`
+      SELECT id, pattern_code, kind, sent, error, campaign_id, created_at
+      FROM sms_logs
+      WHERE member_id = ? OR mobile = ?
+      ORDER BY id DESC
+      LIMIT 15
+    `).all(memberId, memberRow.mobile_normalized) as any[]).map((s) => ({
+      ...s,
+      sent: Boolean(s.sent),
+      created_at_jalali: toPersianDigits(toJalali(String(s.created_at || '').slice(0, 10))),
+    }));
+
     logAudit({
       userId: session?.id ?? 0,
       actorName: session?.staffName || 'پرسنل پذیرش',
@@ -2571,6 +3380,8 @@ export async function handleApiRequest(
         plans,
         notes,
         follow_ups: followUps,
+        payments,
+        sms_logs: smsLogs,
       },
     };
   }

@@ -1,5 +1,31 @@
 import { toLatinDigits } from '../frontend/src/lib/jalali.ts';
 
+export interface SmsLogRecord {
+  memberId?: number | null;
+  mobile: string;
+  patternCode: string;
+  kind: string;
+  sent: boolean;
+  error?: string | null;
+  campaignId?: string | null;
+}
+
+type SmsLoggerFn = (rec: SmsLogRecord) => void;
+let smsLogger: SmsLoggerFn | null = null;
+
+export function registerSmsLogger(fn: SmsLoggerFn): void {
+  smsLogger = fn;
+}
+
+function emitSmsLog(rec: SmsLogRecord): void {
+  if (!smsLogger) return;
+  try {
+    smsLogger(rec);
+  } catch {
+    // Never block SMS delivery on logging error
+  }
+}
+
 export interface SmsSendResult {
   sent: boolean;
   skipped?: boolean;
@@ -88,7 +114,9 @@ async function postPanelPayamak(url: string, fields: Record<string, string>): Pr
 
 export async function sendOtpSms(phone: string, code: string): Promise<SmsSendResult> {
   const cfg = getPanelPayamakConfig();
+  const patternLabel = cfg.patternCode || 'direct';
   if (!cfg.apiKey) {
+    emitSmsLog({ mobile: phone, patternCode: patternLabel, kind: 'otp', sent: false, error: 'skipped:no_api_key' });
     return { sent: false, skipped: true, provider: 'panelpayamak' };
   }
 
@@ -96,6 +124,7 @@ export async function sendOtpSms(phone: string, code: string): Promise<SmsSendRe
     const primary = buildPanelPayamakRequest(phone, code, cfg, false);
     const res = await postPanelPayamak(primary.url, primary.fields);
     if (res.ok) {
+      emitSmsLog({ mobile: phone, patternCode: patternLabel, kind: 'otp', sent: true });
       return { sent: true, provider: 'panelpayamak' };
     }
 
@@ -104,24 +133,46 @@ export async function sendOtpSms(phone: string, code: string): Promise<SmsSendRe
       const fallback = buildPanelPayamakRequest(phone, code, cfg, true);
       const fbRes = await postPanelPayamak(fallback.url, fallback.fields);
       if (fbRes.ok) {
+        emitSmsLog({ mobile: phone, patternCode: 'direct', kind: 'otp', sent: true });
         return { sent: true, provider: 'panelpayamak' };
       }
+      emitSmsLog({ mobile: phone, patternCode: 'direct', kind: 'otp', sent: false, error: fbRes.error });
       return { sent: false, provider: 'panelpayamak', error: fbRes.error };
     }
 
+    emitSmsLog({ mobile: phone, patternCode: patternLabel, kind: 'otp', sent: false, error: res.error });
     return { sent: false, provider: 'panelpayamak', error: res.error };
   } catch (err: any) {
-    return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
+    const errMsg = err?.message || 'SMS network error';
+    emitSmsLog({ mobile: phone, patternCode: patternLabel, kind: 'otp', sent: false, error: errMsg });
+    return { sent: false, provider: 'panelpayamak', error: errMsg };
   }
+}
+
+export interface SmsSendMeta {
+  kind?: string;
+  memberId?: number | null;
+  campaignId?: string | null;
 }
 
 export async function sendPatternSms(
   phone: string,
   patternCode: string,
-  variables: Record<string, string>
+  variables: Record<string, string>,
+  meta: SmsSendMeta = {}
 ): Promise<SmsSendResult> {
   const cfg = getPanelPayamakConfig();
+  const kind = meta.kind || 'pattern';
   if (!cfg.apiKey || !patternCode) {
+    emitSmsLog({
+      memberId: meta.memberId ?? null,
+      mobile: phone,
+      patternCode: patternCode || 'none',
+      kind,
+      sent: false,
+      error: !cfg.apiKey ? 'skipped:no_api_key' : 'skipped:no_pattern',
+      campaignId: meta.campaignId ?? null,
+    });
     return { sent: false, skipped: true, provider: 'panelpayamak' };
   }
 
@@ -134,46 +185,84 @@ export async function sendPatternSms(
       message: patternCode,
       patterns: JSON.stringify(variables),
     });
+    emitSmsLog({
+      memberId: meta.memberId ?? null,
+      mobile: phone,
+      patternCode,
+      kind,
+      sent: res.ok,
+      error: res.ok ? null : res.error || 'SMS error',
+      campaignId: meta.campaignId ?? null,
+    });
     return res.ok ? { sent: true, provider: 'panelpayamak' } : { sent: false, provider: 'panelpayamak', error: res.error };
   } catch (err: any) {
-    return { sent: false, provider: 'panelpayamak', error: err?.message || 'SMS network error' };
+    const errMsg = err?.message || 'SMS network error';
+    emitSmsLog({
+      memberId: meta.memberId ?? null,
+      mobile: phone,
+      patternCode,
+      kind,
+      sent: false,
+      error: errMsg,
+      campaignId: meta.campaignId ?? null,
+    });
+    return { sent: false, provider: 'panelpayamak', error: errMsg };
   }
 }
 
 export async function sendWelcomeSms(
   phone: string,
-  vars: { name: string; branch: string; date: string }
+  vars: { name: string; branch: string; date: string },
+  memberId?: number | null
 ): Promise<SmsSendResult> {
   const patternCode = (process.env.PANELPAYAMAK_WELCOME_PATTERN_CODE || '117').trim();
-  return sendPatternSms(phone, patternCode, {
-    name: vars.name,
-    branch: vars.branch,
-    date: vars.date,
-  });
+  return sendPatternSms(
+    phone,
+    patternCode,
+    { name: vars.name, branch: vars.branch, date: vars.date },
+    { kind: 'welcome', memberId }
+  );
 }
 
 export async function sendRenewalReminderSms(
   phone: string,
-  vars: { name: string; days: string }
+  vars: { name: string; days: string },
+  memberId?: number | null
 ): Promise<SmsSendResult> {
   const patternCode = (process.env.PANELPAYAMAK_RENEWAL_PATTERN_CODE || '118').trim();
-  return sendPatternSms(phone, patternCode, { name: vars.name, days: vars.days });
+  return sendPatternSms(phone, patternCode, { name: vars.name, days: vars.days }, { kind: 'renewal', memberId });
 }
 
 export async function sendCareersReceivedSms(phone: string, name: string): Promise<SmsSendResult> {
   const patternCode = (process.env.PANELPAYAMAK_CAREERS_PATTERN_CODE || '119').trim();
-  return sendPatternSms(phone, patternCode, { name });
+  return sendPatternSms(phone, patternCode, { name }, { kind: 'careers' });
 }
 
-export async function sendPlanReadySms(phone: string, name: string): Promise<SmsSendResult> {
+export async function sendPlanReadySms(phone: string, name: string, memberId?: number | null): Promise<SmsSendResult> {
   const patternCode = (process.env.PANELPAYAMAK_PLAN_PATTERN_CODE || '120').trim();
-  return sendPatternSms(phone, patternCode, { name });
+  return sendPatternSms(phone, patternCode, { name }, { kind: 'plan', memberId });
 }
 
-export async function sendBirthdaySms(phone: string, name: string): Promise<SmsSendResult> {
+export async function sendBirthdaySms(phone: string, name: string, memberId?: number | null): Promise<SmsSendResult> {
   const patternCode = (process.env.PANELPAYAMAK_BIRTHDAY_PATTERN_CODE || '').trim();
   if (!patternCode) {
     return { sent: false, skipped: true, provider: 'panelpayamak' };
   }
-  return sendPatternSms(phone, patternCode, { name });
+  return sendPatternSms(phone, patternCode, { name }, { kind: 'birthday', memberId });
+}
+
+export async function sendInactiveMissYouSms(phone: string, name: string, memberId?: number | null): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_INACTIVE_PATTERN_CODE || '').trim();
+  if (!patternCode) {
+    return { sent: false, skipped: true, provider: 'panelpayamak' };
+  }
+  return sendPatternSms(phone, patternCode, { name }, { kind: 'inactive_reminder', memberId });
+}
+
+export async function sendWinbackSms(phone: string, name: string, memberId?: number | null): Promise<SmsSendResult> {
+  const patternCode = (process.env.PANELPAYAMAK_WINBACK_PATTERN_CODE || '').trim();
+  if (!patternCode) {
+    return { sent: false, skipped: true, provider: 'panelpayamak' };
+  }
+  return sendPatternSms(phone, patternCode, { name }, { kind: 'winback_reminder', memberId });
 }
