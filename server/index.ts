@@ -154,7 +154,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Serve static files from /assets or /dist with path-containment and HTTP Range support
-  const decodedPath = decodeURIComponent(url.pathname);
+  let decodedPath = '/';
+  try {
+    decodedPath = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
   let baseDir = DIST_DIR;
   let filePath = '';
   if (decodedPath.startsWith('/assets/')) {
