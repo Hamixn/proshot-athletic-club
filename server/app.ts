@@ -3256,6 +3256,9 @@ export async function handleApiRequest(
       is_current: Boolean(ms.is_current),
       starts_at: ms.starts_at,
       expires_at: ms.expires_at,
+      freeze_starts_at: ms.freeze_starts_at || null,
+      freeze_ends_at: ms.freeze_ends_at || null,
+      freeze_reason: ms.freeze_reason || null,
       starts_at_jalali: toPersianDigits(toJalali(ms.starts_at)),
       expires_at_jalali: toPersianDigits(toJalali(ms.expires_at)),
     }));
@@ -3293,7 +3296,7 @@ export async function handleApiRequest(
       WHERE r.member_id = ?
       ORDER BY r.id DESC
       LIMIT 10
-    `).all(memberId) as any[]).map((r) => formatRegistrationRow(r));
+    `).all(memberId) as any[]).map((r) => formatRegistration(r));
 
     const plans = (db.prepare(`
       SELECT id, plan_type, title, valid_month, created_at
