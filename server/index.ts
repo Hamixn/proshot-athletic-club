@@ -22,7 +22,7 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-const { handleApiRequest, runDailyReminders, verifySessionToken, logAudit } = await import('./app.ts');
+const { handleApiRequest, runDailyReminders, verifyActiveSuperAdmin, logAudit } = await import('./app.ts');
 const { BACKUPS_DIR, createDatabaseBackup, listDatabaseBackups } = await import('./db.ts');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
@@ -49,21 +49,29 @@ const MIME_TYPES: Record<string, string> = {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
-  // CORS headers
+  // Baseline HTTP security headers
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  // CORS headers (strict origin allowlist — no wildcard github.io or '*' fallback)
   const allowedOrigins = [
     'https://proshotgym.ir',
     'https://www.proshotgym.ir',
+    'https://hamixn.github.io',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:3001',
     'http://127.0.0.1:3001',
   ];
   const origin = req.headers.origin;
-  if (origin && (allowedOrigins.includes(origin) || origin.endsWith('.proshotgym.ir') || origin.endsWith('.github.io'))) {
+  if (origin && (allowedOrigins.includes(origin) || origin.endsWith('.proshotgym.ir'))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-  } else if (!origin) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -79,14 +87,13 @@ const server = http.createServer(async (req, res) => {
     // Raw binary download for authenticated SQLite backups
     const backupDownloadMatch = req.method === 'GET' && url.pathname.match(/^\/api\/v1\/staff\/backups\/([A-Za-z0-9._-]+\.sqlite)$/);
     if (backupDownloadMatch) {
-      const authHeader = req.headers.authorization || '';
-      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-      const session = verifySessionToken(bearer);
-      if (!session || session.role !== 'staff') {
-        res.writeHead(session ? 403 : 401, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ success: false, message: 'دسترسی غیرمجاز به فایل پشتیبان.' }));
+      const authCheck = verifyActiveSuperAdmin(req.headers.authorization);
+      if (!authCheck.ok) {
+        res.writeHead(authCheck.status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ success: false, message: authCheck.message }));
         return;
       }
+      const session = authCheck.session;
       const filename = path.basename(backupDownloadMatch[1]);
       const fullPath = path.resolve(BACKUPS_DIR, filename);
       if (!fullPath.startsWith(BACKUPS_DIR + path.sep) || !fs.existsSync(fullPath)) {
@@ -136,19 +143,34 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    const clientIp =
+      String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+      req.socket.remoteAddress ||
+      'unknown';
+
     try {
       const result = await handleApiRequest(
         req.method || 'GET',
         url.pathname,
         url.searchParams,
         parsedBody,
-        req.headers.authorization
+        req.headers.authorization,
+        clientIp
       );
       res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(result.body));
     } catch (err: any) {
+      console.error('[API 500]', req.method, url.pathname, err?.message || err);
       res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ success: false, message: err?.message || 'Internal Server Error' }));
+      res.end(
+        JSON.stringify({
+          success: false,
+          message:
+            process.env.NODE_ENV === 'production'
+              ? 'خطای داخلی سرور رخ داد.'
+              : err?.message || 'Internal Server Error',
+        })
+      );
     }
     return;
   }

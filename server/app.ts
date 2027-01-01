@@ -492,9 +492,74 @@ function addDaysIso(isoDate: string, days: number): string {
 }
 
 function csvCell(val: unknown): string {
-  const s = String(val ?? '');
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+const rateLimitStore = new Map<string, number[]>();
+
+function pruneRateLimit(key: string, windowMs: number, now: number): number[] {
+  const existing = rateLimitStore.get(key) || [];
+  const fresh = existing.filter((ts) => now - ts < windowMs);
+  if (fresh.length === 0) rateLimitStore.delete(key);
+  else rateLimitStore.set(key, fresh);
+  return fresh;
+}
+
+function isRateLimited(bucket: string, clientKey: string, maxAttempts: number, windowMs: number): boolean {
+  const now = Date.now();
+  return pruneRateLimit(`${bucket}:${clientKey}`, windowMs, now).length >= maxAttempts;
+}
+
+function recordRateLimitHit(bucket: string, clientKey: string, windowMs: number): void {
+  const now = Date.now();
+  const key = `${bucket}:${clientKey}`;
+  const fresh = pruneRateLimit(key, windowMs, now);
+  fresh.push(now);
+  rateLimitStore.set(key, fresh);
+}
+
+function clearRateLimit(bucket: string, clientKey: string): void {
+  rateLimitStore.delete(`${bucket}:${clientKey}`);
+}
+
+export function verifyActiveSuperAdmin(
+  authHeader?: string
+): { ok: true; session: SessionPayload } | { ok: false; status: 401 | 403; message: string } {
+  const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const session = verifySessionToken(bearer);
+  if (!session) {
+    return { ok: false, status: 401, message: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' };
+  }
+  if (session.role !== 'staff') {
+    return { ok: false, status: 403, message: 'دسترسی غیرمجاز به فایل پشتیبان.' };
+  }
+  let effectiveRole: StaffRole = 'super_admin';
+  if (session.id > 0) {
+    const liveStaff = db.prepare(
+      'SELECT is_active, session_version, role FROM staff_users WHERE id = ?'
+    ).get(session.id) as { is_active: number; session_version: number; role: string } | undefined;
+    if (!liveStaff || !liveStaff.is_active || (session.sessionVersion ?? 1) !== liveStaff.session_version) {
+      return { ok: false, status: 401, message: 'کد ورود شما غیرفعال یا تغییر داده شده است. لطفاً مجدداً وارد شوید.' };
+    }
+    effectiveRole = normalizeStaffRole(liveStaff.role);
+  } else {
+    effectiveRole = normalizeStaffRole(session.staffRole || 'super_admin');
+  }
+  if (effectiveRole !== 'super_admin') {
+    logAudit({
+      userId: session.id,
+      actorName: session.staffName || 'پرسنل پذیرش',
+      category: 'admin',
+      action: 'access_denied',
+      entityType: 'database',
+      details: 'تلاش غیرمجاز برای دانلود فایل پشتیبان دیتابیس',
+    });
+    return { ok: false, status: 403, message: 'دانلود فایل پشتیبان صرفاً در اختیار مدیر کل است.' };
+  }
+  return { ok: true, session };
 }
 
 function daysBetweenIso(startIso: string, endIso: string): number {
@@ -720,9 +785,11 @@ export async function handleApiRequest(
   pathname: string,
   searchParams: URLSearchParams,
   body: any,
-  authHeader?: string
+  authHeader?: string,
+  clientIp?: string
 ): Promise<ApiResponse> {
   const endpoint = pathname.replace(/^\/api\/v1/, '') || '/';
+  const rateKey = (clientIp || 'unknown').trim() || 'unknown';
   const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
   const session = verifySessionToken(bearer);
   const currentMemberId = session?.id ?? null;
@@ -801,14 +868,27 @@ export async function handleApiRequest(
 
   // ── 1. Auth Endpoints ──
   if (endpoint === '/auth/staff-login' && method === 'POST') {
+    const WINDOW_MS = 15 * 60 * 1000;
+    if (isRateLimited('staff_login', rateKey, 10, WINDOW_MS)) {
+      logAudit({
+        actorName: 'ناشناس',
+        category: 'auth',
+        action: 'access_denied',
+        entityType: 'staff_user',
+        details: `تلاش بیش از حد ورود پرسنل (${rateKey})`,
+      });
+      return { status: 429, body: { success: false, message: 'تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید.' } };
+    }
     const pin = toLatinDigits(String(body?.pin || '')).trim();
     const username = String(body?.username || '').trim().toLowerCase();
     if (!pin) {
+      recordRateLimitHit('staff_login', rateKey, WINDOW_MS);
       return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
     }
 
     // Master manager PIN (backward-compatible emergency Super Admin PIN)
     if (!username && safeEqual(pin, STAFF_PIN)) {
+      clearRateLimit('staff_login', rateKey);
       const staffToken = signSessionToken(0, 'staff', { staffName: 'مدیر کل', staffRole: 'super_admin' });
       logAudit({ userId: 0, actorName: 'مدیر کل', category: 'auth', action: 'staff_login', entityType: 'staff_user', details: 'ورود با کد مدیر کل اصلی' });
       return {
@@ -837,6 +917,7 @@ export async function handleApiRequest(
 
     const matched = candidates.find((u) => verifyStaffPin(pin, u.pin_hash));
     if (!matched) {
+      recordRateLimitHit('staff_login', rateKey, WINDOW_MS);
       logAudit({
         actorName: username || 'ناشناس',
         category: 'auth',
@@ -846,6 +927,8 @@ export async function handleApiRequest(
       });
       return { status: 401, body: { success: false, message: 'کد امنیتی پرسنل پذیرش نامعتبر است.' } };
     }
+
+    clearRateLimit('staff_login', rateKey);
 
     db.prepare(`UPDATE staff_users SET last_login_at = datetime('now') WHERE id = ?`).run(matched.id);
     const staffRole: StaffRole = normalizeStaffRole(matched.role);
@@ -1819,11 +1902,15 @@ export async function handleApiRequest(
 
   // ── 7. Consultation & Club Tour Leads ──
   if (endpoint === '/leads' && method === 'POST') {
-    const fullName = String(body?.full_name || '').trim();
+    const WINDOW_MS = 15 * 60 * 1000;
+    if (isRateLimited('public_leads', rateKey, 5, WINDOW_MS)) {
+      return { status: 429, body: { success: false, message: 'تعداد درخواست‌های ارسالی بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.' } };
+    }
+    const fullName = String(body?.full_name || '').trim().slice(0, 100);
     const rawMobile = String(body?.mobile || '').trim();
-    const branchSlug = String(body?.branch_slug || 'premium');
-    const goal = String(body?.goal || 'تناسب اندام و بدنسازی');
-    const notes = String(body?.notes || '');
+    const branchSlug = String(body?.branch_slug || 'premium').slice(0, 50);
+    const goal = String(body?.goal || 'تناسب اندام و بدنسازی').slice(0, 120);
+    const notes = String(body?.notes || '').slice(0, 500);
 
     if (!fullName || !isValidIranianMobile(rawMobile)) {
       return {
@@ -1831,6 +1918,7 @@ export async function handleApiRequest(
         body: { success: false, message: 'لطفاً نام و شماره موبایل معتبر وارد نمایید.' },
       };
     }
+    recordRateLimitHit('public_leads', rateKey, WINDOW_MS);
 
     const info = db.prepare(`
       INSERT INTO consultation_leads (full_name, mobile, branch_slug, goal, notes)
@@ -2414,12 +2502,16 @@ export async function handleApiRequest(
 
   // ── 8. Careers & Recruitment Applications ──
   if (endpoint === '/careers' && method === 'POST') {
-    const fullName = String(body?.full_name || '').trim();
+    const WINDOW_MS = 15 * 60 * 1000;
+    if (isRateLimited('public_careers', rateKey, 5, WINDOW_MS)) {
+      return { status: 429, body: { success: false, message: 'تعداد درخواست‌های ارسالی بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.' } };
+    }
+    const fullName = String(body?.full_name || '').trim().slice(0, 100);
     const rawMobile = String(body?.mobile || '').trim();
-    const role = String(body?.role || 'مربی فیتنس و بدنسازی');
-    const branchSlug = String(body?.branch_slug || 'all');
-    const workBackground = String(body?.work_background || '').trim();
-    const certifications = String(body?.certifications || '').trim();
+    const role = String(body?.role || 'مربی فیتنس و بدنسازی').slice(0, 100);
+    const branchSlug = String(body?.branch_slug || 'all').slice(0, 50);
+    const workBackground = String(body?.work_background || '').trim().slice(0, 2000);
+    const certifications = String(body?.certifications || '').trim().slice(0, 500);
 
     if (!fullName || !isValidIranianMobile(rawMobile) || !workBackground) {
       return {
@@ -2427,6 +2519,7 @@ export async function handleApiRequest(
         body: { success: false, message: 'لطفاً نام، شماره موبایل و سوابق کاری را به‌طور کامل وارد فرمایید.' },
       };
     }
+    recordRateLimitHit('public_careers', rateKey, WINDOW_MS);
 
     const info = db.prepare(`
       INSERT INTO career_applications (full_name, mobile, role, branch_slug, work_background, certifications)
@@ -2937,10 +3030,23 @@ export async function handleApiRequest(
   if (staffReceiptMatch && method === 'GET') {
     const regId = Number(staffReceiptMatch[1]);
     const row = db.prepare(`
-      SELECT id, receipt_filename, receipt_mime FROM membership_registrations WHERE id = ?
+      SELECT id, branch_id, receipt_filename, receipt_mime FROM membership_registrations WHERE id = ?
     `).get(regId) as any;
     if (!row) {
       return { status: 404, body: { success: false, message: 'رسید مورد نظر یافت نشد.' } };
+    }
+    if (scopedBranchId && row.branch_id !== scopedBranchId) {
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'admin',
+        action: 'access_denied',
+        entityType: 'membership_registration',
+        entityId: regId,
+        branchId: scopedBranchId,
+        details: 'تلاش برای مشاهده رسید ثبت‌نام شعبه دیگر',
+      });
+      return { status: 403, body: { success: false, message: 'شما مجاز به مشاهده رسید شعبه دیگر نیستید.' } };
     }
     const dataUrl = readReceiptAsDataUrl(row.receipt_filename, row.receipt_mime);
     if (!dataUrl) {
@@ -2977,6 +3083,19 @@ export async function handleApiRequest(
 
     if (!reg) {
       return { status: 404, body: { success: false, message: 'درخواست ثبت‌نام یافت نشد.' } };
+    }
+    if (scopedBranchId && reg.branch_id !== scopedBranchId) {
+      logAudit({
+        userId: session?.id ?? 0,
+        actorName: session?.staffName || 'پرسنل پذیرش',
+        category: 'admin',
+        action: 'access_denied',
+        entityType: 'membership_registration',
+        entityId: regId,
+        branchId: scopedBranchId,
+        details: 'تلاش برای بررسی ثبت‌نام شعبه دیگر',
+      });
+      return { status: 403, body: { success: false, message: 'شما مجاز به بررسی ثبت‌نام شعبه دیگر نیستید.' } };
     }
     if (reg.status !== 'pending') {
       return { status: 409, body: { success: false, message: 'این درخواست قبلاً بررسی شده است.' } };
